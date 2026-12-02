@@ -16,4 +16,22 @@ api.interceptors.request.use(
         return Promise.reject(error);
     }
 );
+
+api.interceptors.response.use(
+    (response) => response,
+    (error) => {
+        const status = error?.response?.status;
+        const url = error?.config?.url || "";
+        const isAuthEndpoint = url.includes("/api/auth/");
+
+        if ((status === 401 || status === 403) && !isAuthEndpoint && localStorage.getItem("token")) {
+            localStorage.removeItem("token");
+            localStorage.removeItem("username");
+            window.dispatchEvent(new Event("auth:expired"));
+        }
+
+        return Promise.reject(error);
+    }
+);
+
 export default api;

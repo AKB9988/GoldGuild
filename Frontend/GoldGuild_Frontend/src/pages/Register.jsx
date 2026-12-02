@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
 import api from "../services/api.js";
 
-export default function Register({ onNavigateToLogin, onLoginSuccess }) {
+export default function Register({ onNavigateToLogin, onLoginSuccess, onBackToHome }) {
     const [username, setUsername] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -44,6 +45,15 @@ export default function Register({ onNavigateToLogin, onLoginSuccess }) {
         <div className="w-full min-h-screen bg-surface-bg flex items-center justify-center p-4">
             <div className="w-full max-w-[480px] bg-surface-card rounded-[22px] border border-border-custom p-8 md:p-[44px] shadow-dark flex flex-col justify-between">
                 <div>
+                    {onBackToHome && (
+                        <button
+                            type="button"
+                            onClick={onBackToHome}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8A8A8A] hover:text-gold transition-colors mb-4 w-fit cursor-pointer bg-transparent border-0 p-0"
+                        >
+                            <ArrowLeft size={14} /> Back to Home
+                        </button>
+                    )}
                     <div className="text-center mb-8">
                         <div className="w-[52px] h-[52px] bg-gradient-to-br from-gold to-[#d97706] rounded-[14px] flex items-center justify-center text-2xl mx-auto mb-4 shadow-gold">🏆</div>
                         <h2 className="text-2xl font-extrabold text-white">Join GoldGuild</h2>

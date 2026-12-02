@@ -1,11 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import api from "../services/api";
-import {ChartNoAxesColumn, Flame, Goal, Medal, Zap} from "lucide-react";
-import HomePage from "@/pages/HomePage.jsx";
+import {ArrowLeft, ChartNoAxesColumn, Flame, Goal, Medal, Zap} from "lucide-react";
 
 
-export default function Login({ onLoginSuccess, onNavigateToRegister }) {
+export default function Login({ onLoginSuccess, onNavigateToRegister, onBackToHome }) {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
 
@@ -76,6 +75,15 @@ export default function Login({ onLoginSuccess, onNavigateToRegister }) {
                 </div>
 
                 <div className="w-full md:w-[400px] bg-surface-card p-8 md:p-[50px_44px] flex flex-col justify-center">
+                    {onBackToHome && (
+                        <button
+                            type="button"
+                            onClick={onBackToHome}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8A8A8A] hover:text-gold transition-colors mb-5 w-fit cursor-pointer bg-transparent border-0 p-0"
+                        >
+                            <ArrowLeft size={14} /> Back to Home
+                        </button>
+                    )}
                     <h2 className="text-2xl font-bold mb-1.5 text-white">Welcome back</h2>
                     <p className="text-sm text-[#8A8A8A] mb-7">Sign in to your GoldGuild account</p>
 

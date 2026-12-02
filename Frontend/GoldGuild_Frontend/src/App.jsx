@@ -1,5 +1,5 @@
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar"
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Trophy } from "lucide-react";
 
 import HomePage from "./pages/HomePage.jsx"
@@ -13,27 +13,49 @@ import Settings from "@/pages/Settings.jsx";
 import Login from "@/pages/Login.jsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Register from "@/pages/Register.jsx";
+import LandingPage from "@/pages/LandingPage.jsx";
 
 const queryClient = new QueryClient();
 
 export default function App() {
     const [authScreen, setAuthScreen] = useState(() => 
-        localStorage.getItem("token") ? "app" : "login"
+        localStorage.getItem("token") ? "app" : "landing"
     );
     const [activeNav, setActiveNav] = useState("Home");
 
     const handleLogout = () => {
         localStorage.removeItem("token");
         localStorage.removeItem("username");
-        setAuthScreen("login");
+        queryClient.clear();
+        setActiveNav("Home");
+        setAuthScreen("landing");
     };
+
+    useEffect(() => {
+        const handleAuthExpired = () => {
+            queryClient.clear();
+            setActiveNav("Home");
+            setAuthScreen("login");
+        };
+
+        window.addEventListener("auth:expired", handleAuthExpired);
+        return () => window.removeEventListener("auth:expired", handleAuthExpired);
+    }, []);
 
     return (
         <QueryClientProvider client={queryClient}>
+            {authScreen === "landing" && (
+                <LandingPage
+                    onNavigateToLogin={() => setAuthScreen("login")}
+                    onNavigateToRegister={() => setAuthScreen("register")}
+                />
+            )}
+
             {authScreen === "login" && (
                 <Login 
                     onLoginSuccess={() => setAuthScreen("app")} 
-                    onNavigateToRegister={() => setAuthScreen("register")} 
+                    onNavigateToRegister={() => setAuthScreen("register")}
+                    onBackToHome={() => setAuthScreen("landing")}
                 />
             )}
 
@@ -41,6 +63,7 @@ export default function App() {
                 <Register 
                     onNavigateToLogin={() => setAuthScreen("login")}
                     onLoginSuccess={() => setAuthScreen("app")}
+                    onBackToHome={() => setAuthScreen("landing")}
                 />
             )}
 
