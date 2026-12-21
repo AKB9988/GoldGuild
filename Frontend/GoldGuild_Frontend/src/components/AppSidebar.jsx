@@ -1,4 +1,4 @@
-import {Banknote, Goal, Home, Podium, Handshake, ChartNoAxesColumn, Settings, Trophy, LogOut} from "lucide-react";
+import {Banknote, Goal, Home, Podium, Handshake, ChartNoAxesColumn, Settings, Trophy, LogOut, Wallet} from "lucide-react";
 import {
     Sidebar,
     SidebarContent,
@@ -25,6 +25,7 @@ export default function AppSidebar({activeNav, setActiveNav, onLogout}){
         { icon: <Goal size={20} />, label: "Goals" },
         { icon: <Podium size={20} />, label: "Leaderboard" },
         { icon: <Handshake size={20} />, label: "Friends" },
+        { icon: <Wallet size={20} />, label: "Guild Dues" },
         { icon: <ChartNoAxesColumn size={20} />, label: "Analytics" },
         { icon: <Settings size={20} />, label: "Settings" }
     ]

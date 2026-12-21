@@ -8,6 +8,7 @@ import Expenses from "@/pages/Expenses.jsx";
 import Goals from "@/pages/Goals.jsx";
 import Analytics from "@/pages/Analytics.jsx";
 import Friends from "@/pages/Friends.jsx";
+import Dues from "@/pages/Dues.jsx";
 import Leaderboard from "@/pages/Leaderboard.jsx";
 import Settings from "@/pages/Settings.jsx";
 import Login from "@/pages/Login.jsx";
@@ -91,6 +92,7 @@ export default function App() {
                             {activeNav === "Goals" && <Goals />}
                             {activeNav === "Analytics" && <Analytics />}
                             {activeNav === "Friends" && <Friends />}
+                            {activeNav === "Guild Dues" && <Dues />}
                             {activeNav === "Settings" && <Settings />}
                             {activeNav === "Leaderboard" && <Leaderboard />}
                         </main>
