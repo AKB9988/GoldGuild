@@ -25,7 +25,7 @@ export default function Friends() {
 
     const sendFriendRequest = useMutation({
         mutationFn: async (username) => {
-            const res = await api.post("/api/friends/requests", { username });
+            const res = await api.post("/api/friends/request", { username });
             return res.data;
         },
         onSuccess: async () => {
