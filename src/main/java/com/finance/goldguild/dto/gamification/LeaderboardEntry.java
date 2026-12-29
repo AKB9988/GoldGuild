@@ -10,4 +10,5 @@ public class LeaderboardEntry {
     private String username;
     private int    xp;
     private int    level;
+    private int    streakCount;
 }

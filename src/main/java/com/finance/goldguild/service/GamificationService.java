@@ -47,6 +47,17 @@ public class GamificationService {
         badgeService.checkAndAwardBadges(user);
     }
 
+    public void revokeXP(User user, int xpAmount)
+    {
+        int nextXp = Math.max(0, user.getXp() - xpAmount);
+        user.setXp(nextXp);
+        recalculateLevel(user);
+        userRepo.save(user);
+
+        log.info("User {} lost {} XP  →  total {} XP  (level {})",
+                user.getEmail(), xpAmount, user.getXp(), user.getLevel());
+    }
+
     public GamificationProfileResponse getProfile(String email)
     {
         User user = userRepo.findByEmail(email)
@@ -62,7 +73,8 @@ public class GamificationService {
                 user.getXp(),
                 user.getLevel(),
                 user.getStreakCount(),
-                badgeResponses
+                badgeResponses,
+                user.getCreatedAt()
         );
     }
 
@@ -75,7 +87,8 @@ public class GamificationService {
                     rank++,
                     user.getUsername(),
                     user.getXp(),
-                    user.getLevel()
+                    user.getLevel(),
+                    user.getStreakCount()
             ));
         }
         return leaderboard;
