@@ -1,254 +1,319 @@
-import {useState} from "react";
-import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/services/api.js";
-import AddGoal from "@/components/AddGoal.jsx";
-import {Goal,Check} from "lucide-react";
+import { BookSpread } from "@/components/guild/PageShell.jsx";
+import BountyPoster from "@/components/guild/BountyPoster.jsx";
+import MoneyText from "@/components/guild/MoneyText.jsx";
+import { getLocalToday } from "@/lib/guild.js";
 
-const fmt = (n) =>
-    "₹" + Number(n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
-export default function Goals (){
-    const [name, setName] = useState("");
-    const [targetAmount, setTargetAmount] = useState("");
-    const [deadline, setDeadline] = useState("");
-    const [contribAmounts, setContribAmounts] = useState({});
-    const [showNewGoal, setShowNewGoal] = useState(false);
+export default function Goals() {
+  const qc = useQueryClient();
 
-    const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [targetAmount, setTargetAmount] = useState("");
+  const [deadline, setDeadline] = useState(() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() + 2);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+      d.getDate()
+    ).padStart(2, "0")}`;
+  });
+  const [contribAmounts, setContribAmounts] = useState({});
+  const [feedback, setFeedback] = useState(null);
 
-    const {data:goals=[],isLoading}=useQuery({
-        queryKey:["goals"],
-        queryFn:async()=>{
-            const res = await api.get("/api/goals");
-            return res.data;
-        }
+  const { data: goals = [], isLoading } = useQuery({
+    queryKey: ["goals"],
+    queryFn: async () => (await api.get("/api/goals")).data,
+  });
+
+  const invalidateGoals = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["goals"] }),
+      qc.invalidateQueries({ queryKey: ["gamification-profile"] }),
+    ]);
+
+  const createGoalMutation = useMutation({
+    mutationFn: async (payload) => (await api.post("/api/goals", payload)).data,
+    onSuccess: async () => {
+      setName("");
+      setTargetAmount("");
+      setFeedback({ type: "ok", text: "Bounty pinned to the board." });
+      await invalidateGoals();
+      setTimeout(() => setFeedback(null), 3000);
+    },
+    onError: (err) => {
+      setFeedback({
+        type: "error",
+        text: err?.response?.data?.message || "Could not pin bounty.",
+      });
+    },
+  });
+
+  const contributeMutation = useMutation({
+    mutationFn: async ({ id, amount }) =>
+      (await api.put(`/api/goals/${id}/contribute`, { amount })).data,
+    onSuccess: async (_, { id }) => {
+      setContribAmounts((prev) => ({ ...prev, [id]: "" }));
+      await invalidateGoals();
+    },
+    onError: (err) => {
+      setFeedback({
+        type: "error",
+        text: err?.response?.data?.message || "Could not add savings.",
+      });
+    },
+  });
+
+  const deleteGoalMutation = useMutation({
+    mutationFn: async (id) => {
+      await api.delete(`/api/goals/${id}`);
+    },
+    onSuccess: invalidateGoals,
+    onError: (err) => {
+      setFeedback({
+        type: "error",
+        text: err?.response?.data?.message || "Could not remove bounty.",
+      });
+    },
+  });
+
+  const handleCreate = (e) => {
+    e.preventDefault();
+    const parsed = Number(targetAmount);
+    if (!name.trim()) {
+      setFeedback({ type: "error", text: "Write what you want to save for." });
+      return;
+    }
+    if (!targetAmount || Number.isNaN(parsed) || parsed <= 0) {
+      setFeedback({ type: "error", text: "Enter a valid target amount." });
+      return;
+    }
+    createGoalMutation.mutate({
+      name: name.trim(),
+      targetAmount: parsed,
+      deadline: deadline || getLocalToday(),
     });
+  };
 
-    const createGoal=useMutation({
-        mutationFn:async (goalData)=>
-        {
-            const res=await api.post("/api/goals",goalData);
-            return res.data;
-        },
-        onSuccess:async ()=>{
-            await Promise.all([
-                qc.invalidateQueries({ queryKey: ["goals"] }),
-            qc.invalidateQueries({ queryKey: ["gamification-profile"] })
-            ]);
-            setName("");
-            setTargetAmount("");
-            setDeadline("");
-            setShowNewGoal(false);
-        } ,
-        onError: (e) => alert("Error: " + (e?.response?.data?.message || e.message)),
-    });
-    const contributeGoal=useMutation({
-        mutationFn:async ({id,amount})=>{
-            const res = await api.put(`/api/goals/${id}/contribute`,{amount});
-            return res.data;
-        },
-        onSuccess:async ()=> {
-            await Promise.all([
-                qc.invalidateQueries({queryKey: ["goals"]}),
-                qc.invalidateQueries({queryKey: ["gamification-profile"]})
-            ]);
-        },
-        onError: (e) => alert("Error: " + (e?.response?.data?.message || e.message)),
-    })
-    const deleteGoal = useMutation({
-        mutationFn: async (id) => {
-            const res = await api.delete(`/api/goals/${id}`);
-            return res.data;
-        },
-        onSuccess: () => {
-            qc.invalidateQueries({ queryKey: ["goals"] });
-        },
-        onError: (e) => alert("Error: " + (e?.response?.data?.message || e.message)),
-    });
+  const handleContribute = (goalId) => {
+    const raw = contribAmounts[goalId];
+    const parsed = Number(raw);
+    if (!raw || Number.isNaN(parsed) || parsed <= 0) return;
+    contributeMutation.mutate({ id: goalId, amount: parsed });
+  };
 
-    const handleCreate = (e) => {
-        e.preventDefault();
-        if (!name || !targetAmount || !deadline) {
-            alert("Please fill in all fields.");
-            return;
-        }
-        createGoal.mutate({
-            name,
-            targetAmount: Number(targetAmount),
-            deadline,
-        });
-    };
+  const stats = useMemo(() => {
+    const claimed = goals.filter((g) => g.completed).length;
+    const onBoard = goals.length - claimed;
+    const captured = goals.reduce((sum, g) => sum + Number(g.currentAmount || 0), 0);
+    return { claimed, onBoard, captured };
+  }, [goals]);
 
-    const handleContribute = (id) => {
-        const amt = contribAmounts[id];
-        if (!amt || isNaN(Number(amt)) || Number(amt) <= 0) {
-            alert("Please enter a valid positive amount.");
-            return;
-        }
-        contributeGoal.mutate({ id, amount: Number(amt) });
-        setContribAmounts((prev) => ({ ...prev, [id]: "" }));
-    };
+  const mainPage = (
+    <div>
+      <div className="flex items-baseline justify-between gap-4 pb-3 mb-6 guild-double-rule flex-wrap">
+        <h1 className="text-2xl sm:text-3xl leading-none" style={{ color: "var(--ink)" }}>
+          Bounty board
+        </h1>
+        <span className="text-xs italic" style={{ color: "var(--ink-soft)" }}>
+          {stats.onBoard} on the board
+        </span>
+      </div>
 
-    return(
-        <div className="w-full bg-[#0F0F0F] text-zinc-400 p-6 font-sans">
-            {/* Header */}
-            <div className="flex items-center justify-between mb-6">
-                <div>
-                    <h2 className="text-xl font-extrabold text-white tracking-tight">Saving Goals</h2>
-                    <p className="text-xs text-[#8A8A8A] mt-1">Set targets and fund your next financial milestone.</p>
-                </div>
-                <button
-                    onClick={() => setShowNewGoal(true)}
-                    className="bg-gold text-[#0F0F0F] font-semibold text-xs px-4 py-2 rounded-lg hover:bg-[#fbbf24] hover:shadow-gold transition-all cursor-pointer"
-                >
-                    + Create Goal
-                </button>
-            </div>
-
-            {isLoading ? (
-                <div className="text-center py-12 text-sm text-[#8A8A8A]">
-                    Loading your goals ledger...
-                </div>
-            ) : goals.length === 0 ? (
-                <div className="text-center py-16 bg-[#1A1A1A] border border-[#2E2E2E] rounded-[14px] flex flex-col items-center justify-center">
-                    <div className="text-4xl mb-3"><Goal/></div>
-                    <div className="text-sm font-bold text-white">No active goals found</div>
-                    <p className="text-xs text-[#8A8A8A] mt-1 mb-4">
-                        Set a saving goal and start mapping out your milestones!
-                    </p>
+      {isLoading ? (
+        <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+          Checking the noticeboard…
+        </p>
+      ) : goals.length === 0 ? (
+        <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+          The noticeboard is empty. Pin your first bounty from the side page.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {goals.map((goal) => (
+            <BountyPoster key={goal.id} goal={goal}>
+              {!goal.completed ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      inputMode="decimal"
+                      aria-label={`Add gold to ${goal.name}`}
+                      placeholder="₹ amount"
+                      value={contribAmounts[goal.id] || ""}
+                      onChange={(e) =>
+                        setContribAmounts((prev) => ({ ...prev, [goal.id]: e.target.value }))
+                      }
+                      className="guild-input flex-1 min-w-0 px-2.5 py-1.5 min-h-[38px] text-xs rounded-[2px]"
+                    />
                     <button
-                        onClick={() => setShowNewGoal(true)}
-                        className="bg-gold text-[#0F0F0F] font-semibold text-xs px-4 py-2 rounded-lg hover:bg-[#fbbf24] cursor-pointer"
+                      type="button"
+                      disabled={contributeMutation.isPending}
+                      onClick={() => handleContribute(goal.id)}
+                      className="guild-btn-ink px-2.5 py-1.5 min-h-[38px] text-xs rounded-[2px] cursor-pointer shrink-0"
                     >
-                        Create Your First Goal
+                      Save
                     </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => deleteGoalMutation.mutate(goal.id)}
+                    className="text-[11px] self-end underline underline-offset-2 cursor-pointer opacity-70 hover:opacity-100"
+                    style={{ color: "var(--ink-soft)" }}
+                  >
+                    Tear down
+                  </button>
                 </div>
-            ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {goals.map((goal) => {
-                        const pct = goal.targetAmount > 0
-                            ? Math.min((Number(goal.currentAmount) / Number(goal.targetAmount)) * 100, 100)
-                            : 0;
-                        const done = goal.completed;
-
-                        return (
-                            <div
-                                key={goal.id}
-                                className={`bg-[#1A1A1A] border rounded-[14px] p-5 flex flex-col justify-between transition-all ${
-                                    done
-                                        ? "border-green-500/30 bg-green-500/5"
-                                        : "border-[#2E2E2E] hover:border-gold-dim"
-                                }`}
-                            >
-                                <div>
-                                    <div className="flex items-start justify-between mb-4">
-                                        <div className="flex items-center gap-2.5">
-                                            <div
-                                                className={`w-10 h-10 rounded-[10px] flex items-center justify-center text-lg ${
-                                                    done ? "bg-green-500/15" : "bg-gold-glow border border-gold-dim"
-                                                }`}
-                                            >
-                                                {done ? <Check/> : <Goal/>}
-                                            </div>
-                                            <div>
-                                                <h4 className="text-sm font-bold text-white">{goal.name}</h4>
-                                                <p className="text-[11px] text-[#8A8A8A]">
-                                                    {done
-                                                        ? "Milestone completed!"
-                                                        : `Target date: ${new Date(goal.deadline).toLocaleDateString("en-IN", {
-                                                            day: "numeric",
-                                                            month: "short",
-                                                            year: "numeric",
-                                                        })}`}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                <span
-                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                        done
-                                            ? "bg-green-500/15 text-[#10B981]"
-                                            : "bg-gold-glow text-gold border border-gold-dim"
-                                    }`}
-                                >
-                                    {done ? "✓ Done" : "Active"}
-                                </span>
-                                            <button
-                                                onClick={() => {
-                                                    if (confirm("Are you sure you want to delete this goal?")) {
-                                                        deleteGoal.mutate(goal.id);
-                                                    }
-                                                }}
-                                                className="w-7 h-7 rounded bg-[#222222] border border-[#2E2E2E] text-red-400 hover:bg-[#2A2A2A] flex items-center justify-center text-xs transition-colors cursor-pointer"
-                                                title="Delete Goal"
-                                            >
-                                                🗑️
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex justify-between items-baseline mb-2">
-                            <span className={`text-xl font-extrabold ${done ? "text-[#10B981]" : "text-gold"}`}>
-                                {fmt(goal.currentAmount)}
-                            </span>
-                                        <span className="text-xs text-[#8A8A8A]">/ {fmt(goal.targetAmount)}</span>
-                                    </div>
-
-
-                                    <div className="w-full h-2 bg-surface-3 rounded-full overflow-hidden">
-                                        <div
-                                            className={`h-full rounded-full transition-all ${
-                                                done ? "bg-gradient-to-r from-[#10B981] to-[#34d399]" : "bg-gradient-to-r from-gold to-[#fbbf24]"
-                                            }`}
-                                            style={{ width: `${pct}%` }}
-                                        />
-                                    </div>
-                                    <div className="flex justify-between mt-1 text-[11px] text-[#8A8A8A]">
-                                        <span>{Math.round(pct)}% saved</span>
-                                        {done && <span className="font-bold text-[#10B981]">+100 XP awarded</span>}
-                                    </div>
-                                </div>
-
-
-                                {!done && (
-                                    <div className="flex gap-2 mt-4 pt-4 border-t border-[#2E2E2E]/40">
-                                        <div className="relative flex-1">
-                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#8A8A8A]">₹</span>
-                                            <input
-                                                type="number"
-                                                placeholder="Contribute amount"
-                                                value={contribAmounts[goal.id] || ""}
-                                                onChange={(e) =>
-                                                    setContribAmounts((prev) => ({
-                                                        ...prev,
-                                                        [goal.id]: e.target.value,
-                                                    }))
-                                                }
-                                                className="w-full bg-[#222222] border border-[#2E2E2E] rounded-lg text-white text-xs pl-6 pr-2 py-2 outline-none focus:border-gold transition-colors"
-                                            />
-                                        </div>
-                                        <button
-                                            onClick={() => handleContribute(goal.id)}
-                                            disabled={contributeGoal.isPending}
-                                            className="bg-gold-glow border border-gold-dim text-gold font-semibold text-xs px-3 py-2 rounded-lg hover:bg-gold hover:text-[#0F0F0F] transition-all cursor-pointer disabled:opacity-50"
-                                        >
-                                            Contribute
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })}
+              ) : (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => deleteGoalMutation.mutate(goal.id)}
+                    className="text-[11px] underline underline-offset-2 cursor-pointer opacity-70 hover:opacity-100"
+                    style={{ color: "var(--ink-soft)" }}
+                  >
+                    Remove poster
+                  </button>
                 </div>
-            )}
-            {showNewGoal &&
-                <AddGoal onSuccess={async ()=>{
-                   await qc.invalidateQueries({ queryKey: ["goals"] });
-                    await qc.invalidateQueries({ queryKey: ["gamification-profile"] });
-                    setShowNewGoal(false)
-                }} onClose={()=>setShowNewGoal(false)}
-                    />}
+              )}
+            </BountyPoster>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const sidePage = (
+    <div className="flex flex-col gap-6">
+      <form onSubmit={handleCreate} className="space-y-3.5" noValidate>
+        <h2
+          className="text-xl pb-2 border-b"
+          style={{
+            fontFamily: "var(--font-display)",
+            color: "var(--ink)",
+            borderColor: "var(--rule)",
+          }}
+        >
+          Post a bounty
+        </h2>
+
+        <div>
+          <label
+            htmlFor="bounty-name"
+            className="block text-xs uppercase tracking-[0.12em] mb-1"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            What you want
+          </label>
+          <input
+            id="bounty-name"
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="New headphones"
+            className="guild-input w-full px-3 py-2.5 min-h-[44px] text-sm rounded-[2px]"
+          />
         </div>
 
+        <div>
+          <label
+            htmlFor="bounty-target"
+            className="block text-xs uppercase tracking-[0.12em] mb-1"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            How much it will take (₹)
+          </label>
+          <input
+            id="bounty-target"
+            type="number"
+            min="1"
+            step="any"
+            inputMode="decimal"
+            value={targetAmount}
+            onChange={(e) => setTargetAmount(e.target.value)}
+            placeholder="4000"
+            className="guild-input w-full px-3 py-2.5 min-h-[44px] text-base rounded-[2px]"
+            style={{ fontWeight: 600 }}
+          />
+        </div>
 
-    )
+        <div>
+          <label
+            htmlFor="bounty-deadline"
+            className="block text-xs uppercase tracking-[0.12em] mb-1"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            Target date
+          </label>
+          <input
+            id="bounty-deadline"
+            type="date"
+            value={deadline}
+            onChange={(e) => setDeadline(e.target.value)}
+            className="guild-input w-full px-3 py-2.5 min-h-[44px] text-sm rounded-[2px]"
+          />
+        </div>
+
+        {feedback && (
+          <p
+            className="text-xs italic"
+            style={{
+              color: feedback.type === "error" ? "var(--guild-red)" : "var(--guild-green)",
+            }}
+            role="status"
+          >
+            {feedback.text}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={createGoalMutation.isPending}
+          className="guild-btn-ink w-full py-3 min-h-[44px] text-base rounded-[2px] cursor-pointer"
+        >
+          {createGoalMutation.isPending ? "Pinning…" : "Pin it to the board"}
+        </button>
+      </form>
+
+      <div
+        className="pt-4 border-t grid grid-cols-3 gap-2 text-center"
+        style={{ borderColor: "var(--rule)" }}
+      >
+        <div className="p-2 rounded-[2px]" style={{ backgroundColor: "var(--parchment-dark)" }}>
+          <div
+            className="text-lg leading-none"
+            style={{ fontFamily: "var(--font-body)", fontWeight: 600, color: "var(--guild-green)" }}
+          >
+            {stats.claimed}
+          </div>
+          <div className="text-[11px] mt-1" style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}>
+            Claimed
+          </div>
+        </div>
+        <div className="p-2 rounded-[2px]" style={{ backgroundColor: "var(--parchment-dark)" }}>
+          <div
+            className="text-lg leading-none"
+            style={{ fontFamily: "var(--font-body)", fontWeight: 600, color: "var(--ink)" }}
+          >
+            {stats.onBoard}
+          </div>
+          <div className="text-[11px] mt-1" style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}>
+            On board
+          </div>
+        </div>
+        <div className="p-2 rounded-[2px]" style={{ backgroundColor: "var(--parchment-dark)" }}>
+          <div className="text-sm leading-none truncate">
+            <MoneyText amount={stats.captured} style={{ color: "var(--guild-green)" }} />
+          </div>
+          <div className="text-[11px] mt-1" style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}>
+            Captured
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return <BookSpread main={mainPage} side={sidePage} />;
 }
