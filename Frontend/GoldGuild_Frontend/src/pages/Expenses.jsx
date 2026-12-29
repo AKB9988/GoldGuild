@@ -1,396 +1,327 @@
-import {
-    BriefcaseMedical,
-    Bus, CircleDollarSign, Clapperboard, GraduationCap, Pen, Plus, ShoppingCart,
-    UtensilsCrossed,
-    X
-} from "lucide-react";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/services/api.js";
-import { Button } from "@/components/ui/button.jsx";
-import AddExpense from "@/components/AddExpense.jsx";
+import { BookSpread } from "@/components/guild/PageShell.jsx";
+import LedgerRow from "@/components/guild/LedgerRow.jsx";
+import MoneyText from "@/components/guild/MoneyText.jsx";
+import StampAnimation from "@/components/guild/StampAnimation.jsx";
+import {
+  CATEGORY_STAMPS,
+  PRIMARY_CATEGORIES,
+  getCurrentMonthKey,
+  getLocalToday,
+  getMonthName,
+} from "@/lib/guild.js";
 
-const Category_Data = {
-    FOOD: {
-        icon: <UtensilsCrossed size={20} className="text-red-400" />,
-        label: "Food",
-        colorClass: "bg-red-500/15 text-red-400",
-        iconBg: "bg-red-500/12"
-    },
-    TRAVEL: {
-        icon: <Bus size={20} className="text-blue-400" />,
-        label: "Travel",
-        colorClass: "bg-blue-500/15 text-blue-400",
-        iconBg: "bg-blue-500/12"
-    },
-    SHOPPING: {
-        icon: <ShoppingCart size={20} className="text-purple-400" />,
-        label: "Shopping",
-        colorClass: "bg-purple-500/15 text-purple-400",
-        iconBg: "bg-purple-500/12"
-    },
-    ENTERTAINMENT: {
-        icon: <Clapperboard size={20} className="text-green-400" />,
-        label: "Entertainment",
-        colorClass: "bg-green-500/15 text-green-400",
-        iconBg: "bg-green-500/12"
-    },
-    HEALTH: {
-        icon: <BriefcaseMedical size={20} className="text-pink-400" />,
-        label: "Health",
-        colorClass: "bg-pink-500/15 text-pink-400",
-        iconBg: "bg-pink-500/12"
-    },
-    EDUCATION: {
-        icon: <GraduationCap size={20} className="text-yellow-400" />,
-        label: "Education",
-        colorClass: "bg-yellow-500/15 text-yellow-400",
-        iconBg: "bg-yellow-500/12"
-    },
-    BILLS: {
-        icon: <CircleDollarSign size={20} className="text-orange-400" />,
-        label: "Bills",
-        colorClass: "bg-orange-500/15 text-orange-400",
-        iconBg: "bg-orange-500/12"
-    },
-    OTHER: {
-        icon: <Plus size={20} className="text-zinc-400" />,
-        label: "Other",
-        colorClass: "bg-zinc-500/15 text-zinc-400",
-        iconBg: "bg-zinc-500/12"
-    },
-};
-
-const CATEGORIES = ["All", "Food", "Travel", "Shopping", "Entertainment", "Health", "Education", "Bills", "Other"];
-
-const fmt = (n) =>
-    "₹" + Number(n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
-
-const currentMonth = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-};
-
-function EditExpense({ onClose, onSuccess, expense }) {
-    const [amount, setAmount] = useState(expense.amount);
-    const [category, setCategory] = useState(expense.category);
-    const [note, setNote] = useState(expense.note || "");
-    const [date, setDate] = useState(expense.date);
-
-    const updateExpense = useMutation({
-        mutationFn: async (data) => {
-            const r = await api.put(`/api/expenses/${expense.id}`, data);
-            return r.data;
-        },
-        onSuccess: () => { onSuccess(); onClose(); },
-        onError: (e) => alert("Error: " + (e?.response?.data?.message || e.message)),
-    });
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
-            alert("Enter a valid amount");
-            return;
-        }
-        updateExpense.mutate({ amount: Number(amount), category, note, date });
-    };
-
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className="flex flex-col items-stretch p-5 sm:p-7 shadow-2xl bg-surface-card border rounded-md w-full max-w-[440px] max-h-[90vh] overflow-y-auto">
-                <div className="flex items-center justify-between mb-6">
-                    <h3 className="flex items-center gap-2 text-lg text-white font-bold"> Edit Expense <Pen size={16}/> </h3>
-                    <Button size="icon" onClick={onClose} variant="ghost" className="rounded-full text-white border w-8 h-8"><X size="20" /> </Button>
-                </div>
-
-                <form onSubmit={handleSubmit}>
-                    <div>
-                        <label className="font-semibold text-xs text-[#8A8A8A] mb-1.5 block">Amount (₹)</label>
-                        <div className="relative">
-                            <span className="absolute left-3.5 top-1/2 text-gold font-bold text-lg -translate-y-1/2">₹</span>
-                            <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                className="w-full bg-surface-2 border border-border-custom rounded-lg text-gold font-extrabold text-xl pl-9 pr-3 py-2.5 outline-none focus:border-gold focus:ring-3 focus:ring-gold-glow placeholder:text-[#555]"
-                                value={amount}
-                                onChange={(e) => setAmount(e.target.value)}
-                                placeholder="0.00" />
-                        </div>
-                    </div>
-
-                    <div className="mt-5 relative">
-                        <label className="font-semibold text-xs text-[#8A8A8A] mb-1.5 block">Category</label>
-                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                            {Object.entries(Category_Data).map(([key, value]) => (
-                                <button
-                                    key={key} type="button"
-                                    onClick={() => setCategory(key)}
-                                    className={`p-2 sm:p-2.5 rounded-lg border text-center text-[10px] sm:text-[11px] font-semibold transition-all cursor-pointer flex flex-col items-center justify-center truncate
-                                        ${category === key
-                                        ? "border-gold text-gold bg-gold-glow"
-                                        : "border text-[#8A8A8A] bg-surface-2 hover:border-gold/50 hover:text-gold/70"
-                                    }`}
-                                >
-                                    <span className="block text-base sm:text-lg mb-0.5">{value.icon}</span>
-                                    <span className="truncate max-w-full">{value.label}</span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="mt-5">
-                        <label className="text-xs font-semibold text-[#8A8A8A] mb-1.5 block tracking-wider">Note (optional)</label>
-                        <input
-                            type="text" placeholder="What was this for?"
-                            value={note} onChange={(e) => setNote(e.target.value)}
-                            className="w-full bg-surface-2 border border rounded-lg text-white text-sm p-[11px_14px] outline-none focus:border-gold focus:ring-3 focus:ring-gold-glow transition-all placeholder:text-[#555]"
-                        />
-                    </div>
-
-                    <div className="mt-5">
-                        <label className="text-xs font-semibold text-[#8A8A8A] mb-1.5 block tracking-wider">Date</label>
-                        <input
-                            type="date" value={date} onChange={(e) => setDate(e.target.value)}
-                            className="w-full bg-surface-2 border border rounded-lg text-white text-sm p-[11px_14px] outline-none focus:border-gold focus:ring-3 focus:ring-gold-glow transition-all"
-                        />
-                    </div>
-
-                    <div className="flex gap-2.5 pt-4">
-                        <button type="button" onClick={onClose}
-                                className="flex-1 border border-border-custom text-white text-sm font-semibold rounded-lg py-2.5 hover:border-gold/50 transition-all cursor-pointer bg-transparent">
-                            Cancel
-                        </button>
-                        <button type="submit" disabled={updateExpense.isPending}
-                                className="flex-[2] bg-gold text-[#0F0F0F] font-semibold text-sm rounded-lg py-2.5 hover:bg-[#fbbf24] hover:shadow-gold transition-all cursor-pointer disabled:opacity-50">
-                            {updateExpense.isPending ? "Saving…" : "Save Changes ⚡"}
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    );
-}
+const FILTER_OPTIONS = [
+  { id: "ALL", label: "All" },
+  ...PRIMARY_CATEGORIES.map((id) => ({ id, label: CATEGORY_STAMPS[id].label })),
+];
 
 export default function Expenses() {
-    const [activeTab, setActiveTab] = useState("All");
-    const [searchQuery, setSearchQuery] = useState("");
-    const [editingExpense, setEditingExpense] = useState(null);
-    const [addExpenseModal, setAddExpense]=useState(false);
+  const qc = useQueryClient();
+  const monthKey = getCurrentMonthKey();
+  const monthName = getMonthName();
 
-    const qc = useQueryClient();
+  const [activeFilter, setActiveFilter] = useState("ALL");
 
-    const { data: expenses, isLoading } = useQuery({
-        queryKey: ["expenses"],
-        queryFn: async () => {
-            const res = await api.get("/api/expenses");
-            return res.data;
-        }
-    });
+  const [note, setNote] = useState("");
+  const [amount, setAmount] = useState("");
+  const [category, setCategory] = useState("FOOD");
+  const [date, setDate] = useState(getLocalToday);
+  const [formError, setFormError] = useState("");
+  const [showRecordedStamp, setShowRecordedStamp] = useState(false);
 
-    const deleteMutation = useMutation({
-        mutationFn: async (id) => {
-            await api.delete(`/api/expenses/${id}`);
-        },
-        onSuccess: async () => {
-            try {
-                await Promise.all([
-                    qc.invalidateQueries({ queryKey: ["expenses"] }),
-                    qc.invalidateQueries({ queryKey: ["expenses-month", currentMonth()] }),
-                    qc.invalidateQueries({ queryKey: ["gamification-profile"] }),
-                    qc.invalidateQueries({ queryKey: ["budget-status"] })
-                ]);
-            } catch (error) {
-                console.error("Failed to invalidate queries:", error);
-            }
-        },
-        onError: (e) => alert("Error: " + (e?.response?.data?.message || e.message))
-    });
+  // Track recently struck entries so strike-through stays visible briefly with XP notice
+  const [struckRows, setStruckRows] = useState({});
 
-    const handleSuccessEdit = async () => {
-        try {
-            await Promise.all([
-                qc.invalidateQueries({ queryKey: ["expenses"] }),
-                qc.invalidateQueries({ queryKey: ["expenses-month", currentMonth()] }),
-                qc.invalidateQueries({ queryKey: ["gamification-profile"] }),
-                qc.invalidateQueries({ queryKey: ["budget-status"] })
-            ]);
-        } catch (error) {
-            console.error("Failed to invalidate queries:", error);
-        }
-    };
+  const { data: expenses = [], isLoading } = useQuery({
+    queryKey: ["expenses"],
+    queryFn: async () => (await api.get("/api/expenses")).data,
+  });
 
-    const filteredExpenses = useMemo(() => {
-        const list = expenses || [];
-        return list.filter((exp) => {
-            const meta = Category_Data[exp.category] || Category_Data.OTHER;
-            const matchTab = activeTab === "All" || meta.label.toLowerCase() === activeTab.toLowerCase();
-            const searchString = `${exp.note || ""} ${meta.label}`.toLowerCase();
-            const matchSearch = searchString.includes(searchQuery.toLowerCase());
-            return matchTab && matchSearch;
+  const invalidateAll = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["expenses"] }),
+      qc.invalidateQueries({ queryKey: ["expenses-month", monthKey] }),
+      qc.invalidateQueries({ queryKey: ["budget-status"] }),
+      qc.invalidateQueries({ queryKey: ["gamification-profile"] }),
+    ]);
+
+  const addExpenseMutation = useMutation({
+    mutationFn: async (payload) => (await api.post("/api/expenses", payload)).data,
+    onSuccess: async () => {
+      setNote("");
+      setAmount("");
+      setFormError("");
+      setShowRecordedStamp(true);
+      await invalidateAll();
+      setTimeout(() => setShowRecordedStamp(false), 1100);
+    },
+    onError: (err) => {
+      setFormError(err?.response?.data?.message || "Could not seal this entry.");
+    },
+  });
+
+  const deleteExpenseMutation = useMutation({
+    mutationFn: async (id) => {
+      await api.delete(`/api/expenses/${id}`);
+    },
+    onSuccess: async (_, id) => {
+      await invalidateAll();
+      setTimeout(() => {
+        setStruckRows((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
         });
-    }, [expenses, searchQuery, activeTab]);
+      }, 4500);
+    },
+    onError: (err, id) => {
+      setStruckRows((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setFormError(err?.response?.data?.message || "Could not strike this entry.");
+    },
+  });
 
-    return (
-        <div className="w-full text-zinc-400 font-sans">
+  const handleSave = (e) => {
+    e.preventDefault();
+    const parsed = Number(amount);
+    if (!amount || Number.isNaN(parsed) || parsed <= 0) {
+      setFormError("Enter how much gold was spent (greater than 0).");
+      return;
+    }
+    setFormError("");
+    addExpenseMutation.mutate({
+      amount: parsed,
+      category,
+      note: note.trim() || CATEGORY_STAMPS[category]?.label || "Entry",
+      date: date || getLocalToday(),
+    });
+  };
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-900 pb-5 mb-6">
-                <div>
-                    <h1 className="text-2xl font-bold text-white tracking-tight">Expenses</h1>
-                    <p className="text-xs text-zinc-500 mt-1">Manage, filter, and track your recent financial transaction logs.</p>
-                </div>
-                <button
-                    onClick={()=>setAddExpense(true)}
-                    className="bg-[#f59e0b] hover:bg-[#d97706] text-[#0F0F0F] font-bold text-sm px-5 py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-1 cursor-pointer w-full sm:w-auto"
-                >
-                    + Add Expense
-                </button>
-            </div>
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-                <div className="flex gap-2 overflow-x-auto pb-2 w-full md:w-auto shrink-0 scrollbar-none">
-                    {CATEGORIES.map((cat) => (
-                        <button
-                            key={cat}
-                            onClick={() => setActiveTab(cat)}
-                            className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${
-                                activeTab === cat
-                                    ? "bg-gold-glow border-gold text-gold"
-                                    : "bg-[#1A1A1A] border-zinc-800 text-zinc-400 hover:border-zinc-700"
-                            }`}
-                        >
-                            {cat}
-                        </button>
-                    ))}
-                </div>
-                <div className="flex items-center gap-3 w-full md:w-auto">
-                    <input
-                        type="text"
-                        placeholder="🔍 Search entries..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="bg-[#1A1A1A] border border-zinc-800 rounded-lg px-4 py-1.5 text-xs text-white outline-none focus:border-gold transition-colors w-full md:w-48"
-                    />
-                </div>
-            </div>
-            <div className="bg-[#141414] border border-zinc-900 rounded-xl overflow-x-auto shadow-xl">
-                <table className="w-full text-left border-collapse text-xs min-w-[650px]">
-                    <thead>
-                    <tr className="border-b border-zinc-900 text-zinc-500 font-bold uppercase tracking-wider">
-                        <th className="p-3 sm:p-4 w-12 text-center">#</th>
-                        <th className="p-3 sm:p-4">Description</th>
-                        <th className="p-3 sm:p-4">Category</th>
-                        <th className="p-3 sm:p-4">Date</th>
-                        <th className="p-3 sm:p-4 text-center">XP Earned</th>
-                        <th className="p-3 sm:p-4">Amount</th>
-                        <th className="p-3 sm:p-4 text-center w-28">Actions</th>
-                    </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-900/50">
-                    {isLoading ? (
-                        <tr>
-                            <td colSpan="7" className="p-12 text-center text-zinc-500 text-sm">
-                                Loading expenses from Guild ledger...
-                            </td>
-                        </tr>
-                    ) : filteredExpenses.length === 0 ? (
-                        <tr>
-                            <td colSpan="7" className="p-12 text-center text-zinc-500 text-sm">
-                                No matching transaction logs found.
-                            </td>
-                        </tr>
-                    ) : (
-                        filteredExpenses.map((exp, index) => {
-                            const meta = Category_Data[exp.category] || Category_Data.OTHER;
-                            return (
-                                <tr key={exp.id || index} className="hover:bg-zinc-900/20 transition-colors group">
-                                    <td className="p-4 text-center text-zinc-600 font-medium">{index + 1}</td>
-                                    <td className="p-4">
-                                        <div className="font-bold text-zinc-200">{exp.note || meta.label}</div>
-                                        <div className="text-[11px] text-zinc-500 mt-0.5">
-                                            {exp.note ? `${meta.label} entry` : "No sub-notes added"}
-                                        </div>
-                                    </td>
-                                    <td className="p-4">
-                                            <span className={`px-2.5 py-1 rounded-md font-semibold text-[11px] inline-flex items-center gap-1 ${meta.colorClass}`}>
-                                                {meta.icon} {meta.label}
-                                            </span>
-                                    </td>
-                                    <td className="p-4 text-zinc-400 font-medium">
-                                        {new Date(exp.date).toLocaleDateString("en-IN", {
-                                            day: "numeric",
-                                            month: "short",
-                                            year: "numeric"
-                                        })}
-                                    </td>
-                                    <td className="p-4 text-center">
-                                            <span className="bg-gold-glow text-gold border border-gold-dim px-2 py-0.5 rounded-full font-bold text-[10px]">
-                                                +10 XP
-                                            </span>
-                                    </td>
-                                    <td className="p-4 font-black text-sm text-red-500 tracking-tight">
-                                        -{fmt(exp.amount)}
-                                    </td>
-                                    <td className="p-4">
-                                        <div className="flex items-center justify-center gap-1.5">
-                                            <button
-                                                onClick={() => setEditingExpense(exp)}
-                                                className="p-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                                                title="Edit Expense"
-                                            >
-                                                ✏️
-                                            </button>
-                                            <button
-                                                onClick={() => {
-                                                    if (confirm("Delete this expense log?")) {
-                                                        deleteMutation.mutate(exp.id);
-                                                    }
-                                                }}
-                                                disabled={deleteMutation.isPending}
-                                                className="p-1.5 rounded bg-zinc-900 border border-zinc-800 text-red-400/80 hover:text-red-400 transition-colors cursor-pointer disabled:opacity-45"
-                                                title="Delete Expense"
-                                            >
-                                                🗑️
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            );
-                        })
-                    )}
-                    </tbody>
-                </table>
-            </div>
-            <div className="flex items-center justify-between mt-5 text-xs text-zinc-500 font-medium">
-                <div>Showing {filteredExpenses.length} of {(expenses || []).length} expenses</div>
-            </div>
+  const handleStrike = (expense) => {
+    setStruckRows((prev) => ({ ...prev, [expense.id]: expense }));
+    deleteExpenseMutation.mutate(expense.id);
+  };
 
-            {editingExpense && (
-                <EditExpense
-                    expense={editingExpense}
-                    onClose={() => setEditingExpense(null)}
-                    onSuccess={handleSuccessEdit}
-                />
-            )}
-            {
-                addExpenseModal && (
-                    <AddExpense
-                        Category_Data={Category_Data}
-                        onClose={() => setAddExpense(false)}
-                        onSuccess={async () => {
-                          try {
-                            await Promise.all([
-                              qc.invalidateQueries({ queryKey: ["expenses"] }),
-                              qc.invalidateQueries({ queryKey: ["expenses-month"] }),
-                              qc.invalidateQueries({ queryKey: ["budget-status"] }),
-                              qc.invalidateQueries({ queryKey: ["gamification-profile"] }),
-                            ]);
-                          } catch (err) {
-                            console.error("Failed to invalidate queries:", err);
-                          }
-                        }}
-                    />
-                )
-            }
+  // Merge active server rows with any just-struck rows so the strike-through notice remains visible
+  const displayRows = useMemo(() => {
+    const byId = new Map();
+    for (const exp of expenses) {
+      byId.set(exp.id, exp);
+    }
+    for (const [idStr, exp] of Object.entries(struckRows)) {
+      const id = Number(idStr);
+      if (!byId.has(id)) {
+        byId.set(id, exp);
+      }
+    }
+
+    return [...byId.values()]
+      .filter((exp) => activeFilter === "ALL" || exp.category === activeFilter)
+      .sort((a, b) => {
+        const dateDiff = String(b.date || "").localeCompare(String(a.date || ""));
+        if (dateDiff !== 0) return dateDiff;
+        return Number(b.id || 0) - Number(a.id || 0);
+      });
+  }, [expenses, struckRows, activeFilter]);
+
+  const monthTotal = useMemo(() => {
+    return expenses
+      .filter((e) => String(e.date || "").startsWith(monthKey))
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  }, [expenses, monthKey]);
+
+  const mainPage = (
+    <div>
+      <div className="flex items-baseline justify-between gap-4 pb-3 mb-4 guild-double-rule flex-wrap">
+        <h1 className="text-2xl sm:text-3xl leading-none" style={{ color: "var(--ink)" }}>
+          The ledger · {monthName}
+        </h1>
+        <div className="text-right">
+          <span
+            className="text-xs uppercase tracking-[0.12em] mr-2"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            Total
+          </span>
+          <MoneyText amount={monthTotal} className="text-xl" style={{ color: "var(--ink)" }} />
         </div>
-    );
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Filter by category">
+        {FILTER_OPTIONS.map((opt) => {
+          const active = activeFilter === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setActiveFilter(opt.id)}
+              aria-pressed={active}
+              className="min-h-[38px] px-3 py-1.5 text-sm rounded-[2px] border cursor-pointer transition-colors"
+              style={{
+                fontFamily: "var(--font-display)",
+                backgroundColor: active ? "var(--ink)" : "transparent",
+                color: active ? "var(--parchment-light)" : "var(--ink)",
+                borderColor: active ? "var(--ink)" : "var(--ink-soft)",
+              }}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div>
+        {isLoading ? (
+          <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+            Reading the ledger…
+          </p>
+        ) : displayRows.length === 0 ? (
+          <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+            No entries recorded for this filter yet.
+          </p>
+        ) : (
+          displayRows.map((exp) => (
+            <LedgerRow
+              key={exp.id}
+              expense={exp}
+              struck={Boolean(struckRows[exp.id])}
+              showDelete
+              deleting={deleteExpenseMutation.isPending}
+              onDelete={handleStrike}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+
+  const sidePage = (
+    <form onSubmit={handleSave} className="flex flex-col gap-4" noValidate>
+      <h2
+        className="text-xl pb-2 border-b"
+        style={{
+          fontFamily: "var(--font-display)",
+          color: "var(--ink)",
+          borderColor: "var(--rule)",
+        }}
+      >
+        Write an entry
+      </h2>
+
+      <div>
+        <label
+          htmlFor="ledger-note"
+          className="block text-xs uppercase tracking-[0.12em] mb-1.5"
+          style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+        >
+          What was it
+        </label>
+        <input
+          id="ledger-note"
+          type="text"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Lunch at the canteen"
+          className="guild-input w-full px-3 py-2.5 min-h-[44px] text-sm rounded-[2px]"
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor="ledger-amount"
+          className="block text-xs uppercase tracking-[0.12em] mb-1.5"
+          style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+        >
+          How much gold (₹)
+        </label>
+        <input
+          id="ledger-amount"
+          type="number"
+          min="0.01"
+          step="any"
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="0"
+          className="guild-input w-full px-3 py-2.5 min-h-[44px] text-base rounded-[2px]"
+          style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
+        />
+      </div>
+
+      <div>
+        <span
+          className="block text-xs uppercase tracking-[0.12em] mb-1.5"
+          style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+        >
+          Choose a stamp
+        </span>
+        <div className="grid grid-cols-2 gap-2">
+          {PRIMARY_CATEGORIES.map((key) => {
+            const meta = CATEGORY_STAMPS[key];
+            const selected = category === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setCategory(key)}
+                aria-pressed={selected}
+                className="min-h-[42px] px-2.5 py-2 text-xs uppercase tracking-widest rounded-[2px] border-[1.5px] cursor-pointer transition-colors"
+                style={{
+                  fontFamily: "var(--font-display)",
+                  color: selected ? "var(--parchment-light)" : meta.colorVar,
+                  backgroundColor: selected ? meta.colorVar : "var(--parchment-light)",
+                  borderColor: meta.colorVar,
+                }}
+              >
+                {meta.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <label
+          htmlFor="ledger-date"
+          className="block text-xs uppercase tracking-[0.12em] mb-1.5"
+          style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+        >
+          Date
+        </label>
+        <input
+          id="ledger-date"
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="guild-input w-full px-3 py-2.5 min-h-[44px] text-sm rounded-[2px]"
+        />
+      </div>
+
+      {formError && (
+        <p className="text-xs italic" style={{ color: "var(--guild-red)" }} role="alert">
+          {formError}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={addExpenseMutation.isPending}
+        className="guild-btn-ink w-full py-3 min-h-[44px] text-base rounded-[2px] cursor-pointer"
+      >
+        {addExpenseMutation.isPending ? "Sealing…" : "Seal the entry"}
+      </button>
+
+      <div className="min-h-[48px] flex items-center justify-center">
+        <StampAnimation text="RECORDED" visible={showRecordedStamp} />
+      </div>
+    </form>
+  );
+
+  return <BookSpread main={mainPage} side={sidePage} />;
 }
