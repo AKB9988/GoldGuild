@@ -1,135 +1,307 @@
-import {useQuery} from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/services/api.js";
+import { BookSpread } from "@/components/guild/PageShell.jsx";
+import MemberCrest from "@/components/guild/MemberCrest.jsx";
+import WaxSeal from "@/components/guild/WaxSeal.jsx";
+import { getRankInfo } from "@/lib/guild.js";
 
-export default function Leaderboard (){
-    const {data:leaderboard=[],isLoading}= useQuery({
-        queryKey:["leaderboard"],
-        queryFn:async ()=>{
-            const res = await api.get("/api/gamification/leaderboard");
-            return res.data;
-        }
-    });
+const SEAL_LEGEND = [
+  { streak: 3, label: "1–6 days", desc: "Brown wax" },
+  { streak: 7, label: "7–29 days", desc: "Guild red" },
+  { streak: 30, label: "30–99 days", desc: "Gold seal" },
+  { streak: 100, label: "100+ days", desc: "Black with gold ring" },
+];
 
-    const currentUser = localStorage.getItem("username")||"";
+export default function Leaderboard() {
+  const qc = useQueryClient();
+  const currentUser = (localStorage.getItem("username") || "").toLowerCase();
 
-    const rank1= leaderboard.find((u)=> u.rank===1);
-    const rank2= leaderboard.find((u)=>u.rank===2);
-    const rank3= leaderboard.find((u)=>u.rank===3);
+  const [inviteUsername, setInviteUsername] = useState("");
+  const [feedback, setFeedback] = useState(null);
 
+  const { data: leaderboard = [], isLoading } = useQuery({
+    queryKey: ["leaderboard"],
+    queryFn: async () => (await api.get("/api/gamification/leaderboard")).data,
+  });
 
-    return(
-        <div className="w-full text-zinc-400 font-sans">
+  const { data: pendingRequests = [] } = useQuery({
+    queryKey: ["friends-pending"],
+    queryFn: async () => (await api.get("/api/friends/pending")).data,
+  });
 
-            <div className="mb-6 sm:mb-8">
-                <h2 className="text-xl font-extrabold text-white tracking-tight">Guild Leaderboard </h2>
-                <p className="text-xs text-[#8A8A8A] mt-1">Climb the ranks by maintaining your savings streak and logging expenses.</p>
-            </div>
+  const sendInvite = useMutation({
+    mutationFn: async (username) =>
+      (await api.post("/api/friends/request", { username })).data,
+    onSuccess: async () => {
+      setInviteUsername("");
+      setFeedback({ type: "ok", text: "Invitation sealed and sent." });
+      await qc.invalidateQueries({ queryKey: ["friends-pending"] });
+      setTimeout(() => setFeedback(null), 3500);
+    },
+    onError: (err) => {
+      setFeedback({
+        type: "error",
+        text: err?.response?.data?.message || "Could not send invitation.",
+      });
+    },
+  });
 
-            {isLoading ? (
-                <div className="text-center py-12 text-sm text-[#8A8A8A]">Loading leaderboard logs...</div>
-            ) : leaderboard.length === 0 ? (
-                <div className="text-center py-16 bg-[#1A1A1A] border border-[#2E2E2E] rounded-[14px]">
-                    <div className="text-4xl mb-3">🏅</div>
-                    <div className="text-sm font-bold text-white">No entries on the board yet</div>
-                    <p className="text-xs text-[#8A8A8A] mt-1">Check back once the guild members start logging their ledger.</p>
+  const acceptInvite = useMutation({
+    mutationFn: async (id) => (await api.put(`/api/friends/${id}/accept`)).data,
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["friends"] }),
+        qc.invalidateQueries({ queryKey: ["friends-pending"] }),
+        qc.invalidateQueries({ queryKey: ["dues-people"] }),
+      ]);
+    },
+  });
+
+  const rejectInvite = useMutation({
+    mutationFn: async (id) => (await api.put(`/api/friends/${id}/reject`)).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["friends-pending"] }),
+  });
+
+  const handleInvite = (e) => {
+    e.preventDefault();
+    const trimmed = inviteUsername.trim();
+    if (!trimmed) {
+      setFeedback({ type: "error", text: "Enter a member's username first." });
+      return;
+    }
+    sendInvite.mutate(trimmed);
+  };
+
+  const mainPage = (
+    <div>
+      <div className="flex items-baseline justify-between gap-4 pb-3 mb-4 guild-double-rule flex-wrap">
+        <h1 className="text-2xl sm:text-3xl leading-none" style={{ color: "var(--ink)" }}>
+          Guild roster
+        </h1>
+        <span className="text-xs italic" style={{ color: "var(--ink-soft)" }}>
+          {leaderboard.length} {leaderboard.length === 1 ? "member" : "members"}
+        </span>
+      </div>
+
+      {isLoading ? (
+        <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+          Reading the roster…
+        </p>
+      ) : leaderboard.length === 0 ? (
+        <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+          No members listed yet. Seal your first entry to appear on the roster.
+        </p>
+      ) : (
+        <ol className="space-y-2">
+          {leaderboard.map((member) => {
+            const isMe = String(member.username || "").toLowerCase() === currentUser;
+            const rankInfo = getRankInfo(member.xp);
+            const streak = member.streakCount ?? 0;
+
+            return (
+              <li
+                key={`${member.rank}-${member.username}`}
+                className="flex items-center gap-3 px-3 sm:px-4 py-3 rounded-[2px] border"
+                style={{
+                  backgroundColor: isMe ? "var(--parchment-dark)" : "transparent",
+                  borderColor: isMe ? "var(--ink)" : "var(--rule)",
+                  borderWidth: isMe ? "1.5px" : "1px",
+                }}
+              >
+                <span
+                  className="w-7 text-center text-base shrink-0"
+                  style={{
+                    fontFamily: "var(--font-body)",
+                    fontWeight: 600,
+                    color: "var(--ink-soft)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {member.rank}
+                </span>
+
+                <MemberCrest name={member.username} size={40} highlight={isMe} />
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className="text-base truncate leading-tight"
+                      style={{ fontFamily: "var(--font-display)", color: "var(--ink)" }}
+                    >
+                      {member.username}
+                    </span>
+                    {isMe && (
+                      <span
+                        className="text-[10px] uppercase tracking-widest px-1.5 py-0.5 border rounded-[2px]"
+                        style={{
+                          fontFamily: "var(--font-display)",
+                          color: "var(--ink)",
+                          borderColor: "var(--ink)",
+                        }}
+                      >
+                        You
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs mt-0.5" style={{ color: "var(--ink-soft)" }}>
+                    {rankInfo.rank}
+                  </div>
                 </div>
-            ) : (
-                <>
-                    <div className="flex items-end justify-center gap-3 sm:gap-6 mb-8 pt-6 sm:pt-8 select-none">
-                        {rank2 && (
-                            <div className="flex flex-col items-center">
-                                <div className="relative mb-2">
-                                    <div className="rounded-full w-10 h-10 sm:w-12 sm:h-12 bg-zinc-600 border border-zinc-500 flex items-center justify-center font-bold text-xs sm:text-sm text-white shadow-md">{rank2.username.slice(0,2).toUpperCase()}</div>
-                                </div>
-                                <div className="w-20 xs:w-22 sm:w-26 h-20 sm:h-24 bg-zinc-800/80 border border-zinc-700/50 rounded-t-lg flex flex-col items-center justify-center text-center shadow-lg p-1.5 gap-0.5">
-                                    <span className="text-lg sm:text-xl font-black text-zinc-400 leading-none">#2</span>
-                                    <span className="text-[10px] sm:text-xs text-zinc-300 font-bold max-w-[65px] sm:max-w-[80px] truncate leading-tight">{rank2.username}</span>
-                                    <span className="text-[9px] sm:text-[10px] text-[#8A8A8A] leading-none">{rank2.xp.toLocaleString()} XP</span>
-                                </div>
-                            </div>
-                        )}
 
-                        {rank1 && (
-                            <div className="flex flex-col items-center">
-                                <div className="relative mb-2">
-                                    <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-base sm:text-lg animate-bounce">👑</span>
-                                    <div className="w-13 h-13 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-gold to-[#d97706] border-2 border-gold flex items-center justify-center font-extrabold text-base sm:text-lg text-[#0F0F0F] shadow-gold">
-                                        {rank1.username.slice(0, 2).toUpperCase()}
-                                    </div>
-                                </div>
-                                <div className="w-24 xs:w-26 sm:w-30 h-24 sm:h-28 bg-gradient-to-t from-gold-glow to-gold/25 border border-gold-dim rounded-t-xl flex flex-col items-center justify-center text-center shadow-gold p-2 gap-0.5">
-                                    <span className="text-2xl sm:text-3xl font-black text-gold leading-none">#1</span>
-                                    <span className="text-xs sm:text-sm text-white font-bold max-w-[75px] sm:max-w-[90px] truncate leading-tight">{rank1.username}</span>
-                                    <span className="text-[10px] sm:text-xs text-gold font-semibold leading-none">{rank1.xp.toLocaleString()} XP</span>
-                                </div>
-                            </div>
-                        )}
+                <WaxSeal streak={streak} size={38} />
 
-                        {rank3 && (
-                            <div className="flex flex-col items-center">
-                                <div className="relative mb-2">
-                                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-amber-800/90 border border-amber-700 flex items-center justify-center font-bold text-xs text-white shadow-md">
-                                        {rank3.username.slice(0, 2).toUpperCase()}
-                                    </div>
-                                </div>
-                                <div className="w-20 xs:w-22 sm:w-26 h-16 sm:h-20 bg-amber-900/20 border border-amber-950/40 rounded-t-lg flex flex-col items-center justify-center text-center shadow-lg p-1.5 gap-0.5">
-                                    <span className="text-base sm:text-lg font-black text-amber-500 leading-none">#3</span>
-                                    <span className="text-[10px] sm:text-xs text-zinc-300 font-bold max-w-[65px] sm:max-w-[80px] truncate leading-tight">{rank3.username}</span>
-                                    <span className="text-[9px] sm:text-[10px] text-[#8A8A8A] leading-none">{rank3.xp.toLocaleString()} XP</span>
-                                </div>
-                            </div>
-                        )}
-                    </div>
+                <div
+                  className="text-right shrink-0 min-w-[68px]"
+                  style={{
+                    fontFamily: "var(--font-body)",
+                    fontWeight: 600,
+                    fontVariantNumeric: "tabular-nums",
+                    color: "var(--ink)",
+                  }}
+                >
+                  <span className="text-sm">{Number(member.xp || 0).toLocaleString("en-IN")}</span>
+                  <span className="text-[10px] ml-1" style={{ color: "var(--ink-soft)" }}>
+                    XP
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
 
-                    <div className="bg-[#141414] border border-zinc-900 rounded-xl overflow-x-auto shadow-xl">
-                        <table className="w-full text-left border-collapse text-xs min-w-[480px] sm:min-w-full">
-                            <thead>
-                                <tr className="border-b border-zinc-900 text-zinc-500 font-bold uppercase tracking-wider">
-                                    <th className="p-3 sm:p-4 w-14 sm:w-16 text-center">Rank</th>
-                                    <th className="p-3 sm:p-4">User</th>
-                                    <th className="p-3 sm:p-4 text-center">Level</th>
-                                    <th className="p-3 sm:p-4 text-right">Total XP</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-zinc-900/50">
-                            {
-                                leaderboard.map((user)=>{
-                                    const isMe = user.username.toLowerCase()===currentUser.toLowerCase();
-                                    return(
-                                        <tr key={user.rank}
-                                            className={`transition-colors hover:bg-zinc-900/20 
-                                            ${isMe?"bg-gold-glow/40 border-y border-gold-dim/40":""}`}
-                                            >
-                                            <td className="p-3 sm:p-4 text-center">
-                                                {user.rank >3 ? (<span className="font-bold text-zinc-500">#{user.rank}</span>)
-                                                :(
-                                                    <span className="text-base">{user.rank===1?"🥇":user.rank===2?"🥈":"🥉"}</span>
-                                                    )}
-                                            </td>
-                                            <td className="p-3 sm:p-4">
-                                                <div className="flex items-center gap-3">
-                                                    <div
-                                                        className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                                                            isMe?"bg-gold text-[#0F0F0F]":"bg-surface-3 border-border-custom text-white"
-                                                        }`}
-                                                    >{user.username ? user.username.slice(0, 2).toUpperCase() : "??"}</div>
-                                                    <div>
-                                                        <span className={`font-bold ${isMe?"text-gold ":"text-zinc-200"}`}>{user.username}</span>
-                                                        {isMe && <span className="ml-1.5 text-[9px] font-semibold rounded-full px-1.5 py-0.5 text-gold bg-gold-glow border border-gold-dim">Me</span>}
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td className="p-3 sm:p-4 text-center font-bold text-zinc-300">Lvl {user.level}</td>
-                                            <td className="p-3 sm:p-4 text-right font-black text-gold text-sm tracking-tight">{user.xp.toLocaleString()} XP</td>
-                                        </tr>
-                                    )
-                                })
-                            }
-                            </tbody>
-                        </table>
-                    </div>
-                </>
-            )}
+  const sidePage = (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h2
+          className="text-xl pb-2 mb-3 border-b"
+          style={{
+            fontFamily: "var(--font-display)",
+            color: "var(--ink)",
+            borderColor: "var(--rule)",
+          }}
+        >
+          Wax seal legend
+        </h2>
+        <ul className="space-y-2.5">
+          {SEAL_LEGEND.map((item) => (
+            <li key={item.label} className="flex items-center gap-3">
+              <WaxSeal streak={item.streak} size={32} />
+              <div>
+                <div
+                  className="text-sm leading-tight"
+                  style={{ fontFamily: "var(--font-display)", color: "var(--ink)" }}
+                >
+                  {item.label}
+                </div>
+                <div className="text-xs" style={{ color: "var(--ink-soft)" }}>
+                  {item.desc}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <form
+        onSubmit={handleInvite}
+        className="pt-4 border-t space-y-3"
+        style={{ borderColor: "var(--rule)" }}
+        noValidate
+      >
+        <h3
+          className="text-lg"
+          style={{ fontFamily: "var(--font-display)", color: "var(--ink)" }}
+        >
+          Invite a friend
+        </h3>
+        <div>
+          <label
+            htmlFor="invite-username"
+            className="block text-xs uppercase tracking-[0.12em] mb-1"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            Member username
+          </label>
+          <input
+            id="invite-username"
+            type="text"
+            value={inviteUsername}
+            onChange={(e) => setInviteUsername(e.target.value)}
+            placeholder="Enter username"
+            className="guild-input w-full px-3 py-2.5 min-h-[44px] text-sm rounded-[2px]"
+          />
         </div>
-    )
+
+        {feedback && (
+          <p
+            className="text-xs italic"
+            style={{
+              color: feedback.type === "error" ? "var(--guild-red)" : "var(--guild-green)",
+            }}
+            role="status"
+          >
+            {feedback.text}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={sendInvite.isPending}
+          className="guild-btn-ink w-full py-3 min-h-[44px] text-base rounded-[2px] cursor-pointer"
+        >
+          {sendInvite.isPending ? "Sending…" : "Invite a friend"}
+        </button>
+      </form>
+
+      {pendingRequests.length > 0 && (
+        <div className="pt-4 border-t space-y-2" style={{ borderColor: "var(--rule)" }}>
+          <h3
+            className="text-sm uppercase tracking-[0.14em]"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            Incoming invites
+          </h3>
+          {pendingRequests.map((req) => (
+            <div
+              key={req.friendshipId}
+              className="flex items-center justify-between gap-2 p-2.5 rounded-[2px] border"
+              style={{
+                backgroundColor: "var(--parchment-light)",
+                borderColor: "var(--rule)",
+              }}
+            >
+              <span
+                className="text-sm truncate"
+                style={{ fontFamily: "var(--font-display)", color: "var(--ink)" }}
+              >
+                {req.username}
+              </span>
+              <div className="flex gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => acceptInvite.mutate(req.friendshipId)}
+                  className="guild-btn-ink text-xs px-2.5 py-1.5 min-h-[34px] rounded-[2px] cursor-pointer"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rejectInvite.mutate(req.friendshipId)}
+                  className="guild-btn-outline text-xs px-2.5 py-1.5 min-h-[34px] rounded-[2px] cursor-pointer"
+                >
+                  Decline
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  return <BookSpread main={mainPage} side={sidePage} />;
 }

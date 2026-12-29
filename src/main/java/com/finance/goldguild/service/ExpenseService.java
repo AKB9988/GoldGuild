@@ -73,6 +73,7 @@ public class ExpenseService {
             throw new IllegalArgumentException("You are not authorized to delete this expense");
         }
         expenseRepo.delete(expense);
+        gamificationService.revokeXP(user, GamificationService.XP_EXPENSE_ADDED);
     }
 
     public ExpenseResponse updateExpense(Long id, ExpenseRequest request, String email)

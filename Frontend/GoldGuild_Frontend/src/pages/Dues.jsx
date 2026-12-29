@@ -1,783 +1,583 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
 import api from "@/services/api.js";
-import {
-    ArrowDownLeft,
-    ArrowUpRight,
-    Check,
-    ChevronRight,
-    Plus,
-    Trash2,
-    UserPlus,
-    Users,
-    Wallet,
-    X,
-} from "lucide-react";
-
-const AMOUNT_CHIPS = [50, 100, 200, 500, 1000];
-
-// Returns today's local date as YYYY-MM-DD (avoids UTC offset issues)
-function getLocalToday() {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, "0");
-    const day = String(now.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-}
-
-function formatINR(value) {
-    const num = Number(value || 0);
-    return `₹${Math.abs(num).toLocaleString("en-IN", {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 2,
-    })}`;
-}
-
-function getBalanceLabel(balance) {
-    const num = Number(balance || 0);
-    if (num > 0) return `owes you ${formatINR(num)}`;
-    if (num < 0) return `you owe ${formatINR(num)}`;
-    return "settled";
-}
-
-function getBalanceColor(balance) {
-    const num = Number(balance || 0);
-    if (num > 0) return "text-emerald-400";
-    if (num < 0) return "text-red-400";
-    return "text-[#8A8A8A]";
-}
-
-function getInitials(name) {
-    if (!name) return "??";
-    return name
-        .trim()
-        .split(/\s+/)
-        .map((part) => part[0])
-        .join("")
-        .slice(0, 2)
-        .toUpperCase();
-}
+import { BookSpread } from "@/components/guild/PageShell.jsx";
+import IouSlip from "@/components/guild/IouSlip.jsx";
+import MoneyText from "@/components/guild/MoneyText.jsx";
+import { formatRupees, getLocalToday } from "@/lib/guild.js";
 
 export default function Dues() {
-    const qc = useQueryClient();
+  const qc = useQueryClient();
 
-    // Quick add state
-    const [selectedIds, setSelectedIds] = useState([]);
-    const [sharedAmount, setSharedAmount] = useState("");
-    const [customAmounts, setCustomAmounts] = useState({});
-    const [reason, setReason] = useState("");
-    const [date, setDate] = useState(getLocalToday);
+  const [billName, setBillName] = useState("");
+  const [totalAmount, setTotalAmount] = useState("");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [newPersonName, setNewPersonName] = useState("");
+  const [date, setDate] = useState(getLocalToday);
+  const [lastBill, setLastBill] = useState(null);
+  const [filterPersonId, setFilterPersonId] = useState("ALL");
+  const [feedback, setFeedback] = useState(null);
 
-    // Add non-user person state
-    const [showAddPerson, setShowAddPerson] = useState(false);
-    const [newPersonName, setNewPersonName] = useState("");
+  const { data: people = [], isLoading } = useQuery({
+    queryKey: ["dues-people"],
+    queryFn: async () => (await api.get("/api/dues/people")).data,
+  });
 
-    // Selected person for history view
-    const [activePersonId, setActivePersonId] = useState(null);
+  // Load history entries for every person so all entries can be shown on the page
+  const historyQueries = useQueries({
+    queries: people.map((person) => ({
+      queryKey: ["dues-history", person.id],
+      queryFn: async () => (await api.get(`/api/dues/people/${person.id}/history`)).data,
+    })),
+  });
 
-    // Inline feedback
-    const [feedback, setFeedback] = useState(null);
+  const loadingEntries = historyQueries.some((q) => q.isLoading);
 
-    const showFeedback = (type, text) => {
-        setFeedback({ type, text });
-        setTimeout(() => {
-            setFeedback((prev) => (prev?.text === text ? null : prev));
-        }, 3500);
-    };
-
-    const { data: people = [], isLoading: loadingPeople } = useQuery({
-        queryKey: ["dues-people"],
-        queryFn: async () => {
-            const res = await api.get("/api/dues/people");
-            return res.data;
-        },
+  const allEntries = useMemo(() => {
+    const combined = [];
+    for (const q of historyQueries) {
+      if (q.data?.entries?.length) {
+        combined.push(...q.data.entries);
+      }
+    }
+    return combined.sort((a, b) => {
+      const dateDiff = String(b.date || "").localeCompare(String(a.date || ""));
+      if (dateDiff !== 0) return dateDiff;
+      return Number(b.id || 0) - Number(a.id || 0);
     });
+  }, [historyQueries]);
 
-    const { data: history, isLoading: loadingHistory } = useQuery({
-        queryKey: ["dues-history", activePersonId],
-        queryFn: async () => {
-            const res = await api.get(`/api/dues/people/${activePersonId}/history`);
-            return res.data;
-        },
-        enabled: activePersonId !== null,
-    });
+  const filteredEntries = useMemo(() => {
+    if (filterPersonId === "ALL") return allEntries;
+    return allEntries.filter((entry) => entry.personId === filterPersonId);
+  }, [allEntries, filterPersonId]);
 
-    const addPersonMutation = useMutation({
-        mutationFn: async (name) => {
-            const res = await api.post("/api/dues/people", { name });
-            return res.data;
-        },
-        onSuccess: async (created) => {
-            setNewPersonName("");
-            setShowAddPerson(false);
-            await qc.invalidateQueries({ queryKey: ["dues-people"] });
-            showFeedback("success", `${created.name} added to Guild Dues.`);
-        },
-        onError: (err) => {
-            showFeedback("error", err?.response?.data?.message || "Could not add person.");
-        },
-    });
+  const invalidateDues = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["dues-people"] }),
+      qc.invalidateQueries({ queryKey: ["dues-history"] }),
+    ]);
+  };
 
-    const addEntriesMutation = useMutation({
-        mutationFn: async (entries) => {
-            const res = await api.post("/api/dues/entries", { entries });
-            return res.data;
-        },
-        onSuccess: async (_, variables) => {
-            await qc.invalidateQueries({ queryKey: ["dues-people"] });
-            if (activePersonId !== null) {
-                await qc.invalidateQueries({ queryKey: ["dues-history", activePersonId] });
-            }
-            const count = variables.length;
-            showFeedback(
-                "success",
-                count === 1 ? "Entry saved." : `${count} entries saved.`
-            );
-        },
-        onError: (err) => {
-            showFeedback("error", err?.response?.data?.message || "Could not save entry.");
-        },
-    });
+  const addPersonMutation = useMutation({
+    mutationFn: async (name) => (await api.post("/api/dues/people", { name })).data,
+    onSuccess: async (created) => {
+      setNewPersonName("");
+      setSelectedIds((prev) => [...prev, created.id]);
+      setFeedback({ type: "ok", text: `${created.name} added to slips.` });
+      await invalidateDues();
+      setTimeout(() => setFeedback(null), 3000);
+    },
+    onError: (err) => {
+      setFeedback({
+        type: "error",
+        text: err?.response?.data?.message || "Could not add person.",
+      });
+    },
+  });
 
-    const deleteEntryMutation = useMutation({
-        mutationFn: async (entryId) => {
-            await api.delete(`/api/dues/entries/${entryId}`);
-        },
-        onSuccess: async () => {
-            await qc.invalidateQueries({ queryKey: ["dues-people"] });
-            if (activePersonId !== null) {
-                await qc.invalidateQueries({ queryKey: ["dues-history", activePersonId] });
-            }
-            showFeedback("success", "Entry deleted.");
-        },
-        onError: (err) => {
-            showFeedback("error", err?.response?.data?.message || "Could not delete entry.");
-        },
-    });
-
-    // Summary totals for the header cards
-    const summary = useMemo(() => {
-        let owedToYou = 0;
-        let youOwe = 0;
-        for (const p of people) {
-            const bal = Number(p.balance || 0);
-            if (bal > 0) owedToYou += bal;
-            if (bal < 0) youOwe += Math.abs(bal);
-        }
-        return { owedToYou, youOwe, net: owedToYou - youOwe };
-    }, [people]);
-
-    const togglePerson = (personId) => {
-        setSelectedIds((prev) => {
-            if (prev.includes(personId)) {
-                setCustomAmounts((amounts) => {
-                    const next = { ...amounts };
-                    delete next[personId];
-                    return next;
-                });
-                return prev.filter((id) => id !== personId);
-            }
-            setCustomAmounts((amounts) => ({
-                ...amounts,
-                [personId]: sharedAmount,
-            }));
-            return [...prev, personId];
+  const writeSlipsMutation = useMutation({
+    mutationFn: async (entries) => (await api.post("/api/dues/entries", { entries })).data,
+    onSuccess: async (_, entries) => {
+      if (billName.trim() && Number(totalAmount) > 0) {
+        setLastBill({
+          name: billName.trim(),
+          date: date || getLocalToday(),
+          total: Number(totalAmount),
         });
-    };
+      }
+      setBillName("");
+      setTotalAmount("");
+      setSelectedIds([]);
+      setFeedback({
+        type: "ok",
+        text: entries.length === 1 ? "Slip written." : `${entries.length} slips written.`,
+      });
+      await invalidateDues();
+      setTimeout(() => setFeedback(null), 3500);
+    },
+    onError: (err) => {
+      setFeedback({
+        type: "error",
+        text: err?.response?.data?.message || "Could not write slips.",
+      });
+    },
+  });
 
-    // Choosing a shared chip/amount updates every currently ticked person
-    const applySharedAmount = (value) => {
-        setSharedAmount(value);
-        setCustomAmounts((prev) => {
-            const next = { ...prev };
-            for (const id of selectedIds) {
-                next[id] = value;
-            }
-            return next;
-        });
-    };
+  const deleteEntryMutation = useMutation({
+    mutationFn: async (entryId) => {
+      await api.delete(`/api/dues/entries/${entryId}`);
+    },
+    onSuccess: async () => {
+      setFeedback({ type: "ok", text: "Entry struck from slips." });
+      await invalidateDues();
+      setTimeout(() => setFeedback(null), 3000);
+    },
+    onError: (err) => {
+      setFeedback({
+        type: "error",
+        text: err?.response?.data?.message || "Could not delete entry.",
+      });
+    },
+  });
 
-    const handlePerPersonAmount = (personId, value) => {
-        setCustomAmounts((prev) => ({
-            ...prev,
-            [personId]: value,
-        }));
-    };
-
-    const handleSelectAll = () => {
-        if (selectedIds.length === people.length && people.length > 0) {
-            setSelectedIds([]);
-            setCustomAmounts({});
-            return;
-        }
-        const allIds = people.map((p) => p.id);
-        const amounts = {};
-        for (const id of allIds) {
-            amounts[id] = customAmounts[id] ?? sharedAmount;
-        }
-        setSelectedIds(allIds);
-        setCustomAmounts(amounts);
-    };
-
-    const handleAddPersonSubmit = (e) => {
-        e.preventDefault();
-        const trimmed = newPersonName.trim();
-        if (!trimmed) {
-            showFeedback("error", "Enter a name first.");
-            return;
-        }
-        addPersonMutation.mutate(trimmed);
-    };
-
-    const handleQuickSubmit = (type) => {
-        if (selectedIds.length === 0) {
-            showFeedback("error", "Tick at least one person.");
-            return;
-        }
-
-        const entries = [];
-        for (const personId of selectedIds) {
-            const raw = customAmounts[personId];
-            const parsed = Number(raw);
-            if (!raw || Number.isNaN(parsed) || parsed <= 0) {
-                const person = people.find((p) => p.id === personId);
-                showFeedback(
-                    "error",
-                    `Enter a valid amount (> 0) for ${person?.name || "selected person"}.`
-                );
-                return;
-            }
-            entries.push({
-                personId,
-                amount: parsed,
-                type,
-                reason: reason.trim() || "Other",
-                date: date || getLocalToday(),
-            });
-        }
-
-        addEntriesMutation.mutate(entries, {
-            onSuccess: () => {
-                setSelectedIds([]);
-                setCustomAmounts({});
-                setSharedAmount("");
-                setReason("");
-                setDate(getLocalToday());
-            },
-        });
-    };
-
-    const handleSettleUp = (person) => {
-        const balance = Number(person.balance || 0);
-        if (balance === 0) return;
-
-        // Bring balance back to zero with a single opposite entry
-        const entry = {
-            personId: person.id,
-            amount: Math.abs(balance),
-            type: balance > 0 ? "GOT" : "GAVE",
-            reason: "Settled up",
-            date: getLocalToday(),
-        };
-        addEntriesMutation.mutate([entry]);
-    };
-
-    const selectedPeople = people.filter((p) => selectedIds.includes(p.id));
-
-    return (
-        <div className="w-full max-w-5xl mx-auto text-zinc-200 font-sans pb-8">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
-                <div>
-                    <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-gold/15 border border-gold-dim flex items-center justify-center text-gold flex-shrink-0">
-                            <Wallet size={18} />
-                        </div>
-                        <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-                            Guild Dues
-                        </h1>
-                    </div>
-                    <p className="text-xs text-[#8A8A8A] mt-1.5">
-                        Track what friends owe you and what you owe them. Separate from your main expenses.
-                    </p>
-                </div>
-
-                <button
-                    type="button"
-                    onClick={() => setShowAddPerson((prev) => !prev)}
-                    className="self-start sm:self-auto inline-flex items-center gap-2 bg-surface-card border border-gold-dim text-gold hover:bg-gold hover:text-[#0F0F0F] text-xs font-semibold px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer"
-                >
-                    <UserPlus size={15} />
-                    <span>Add Person</span>
-                </button>
-            </div>
-
-            {/* Feedback Banner */}
-            {feedback && (
-                <div
-                    className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2 ${
-                        feedback.type === "error"
-                            ? "bg-red-500/10 border-red-500/30 text-red-300"
-                            : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                    }`}
-                >
-                    <span>{feedback.text}</span>
-                    <button
-                        type="button"
-                        onClick={() => setFeedback(null)}
-                        className="opacity-70 hover:opacity-100 cursor-pointer"
-                    >
-                        <X size={14} />
-                    </button>
-                </div>
-            )}
-
-            {/* Add Non-User Form */}
-            {showAddPerson && (
-                <form
-                    onSubmit={handleAddPersonSubmit}
-                    className="mb-5 bg-surface-card border border-gold-dim/70 rounded-2xl p-4 flex flex-col sm:flex-row gap-2.5"
-                >
-                    <input
-                        type="text"
-                        value={newPersonName}
-                        onChange={(e) => setNewPersonName(e.target.value)}
-                        placeholder="Enter name (e.g. Rohan, Roommate)"
-                        autoFocus
-                        className="flex-1 bg-surface-2 border border-border-custom rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-[#666] outline-none focus:border-gold transition-colors"
-                    />
-                    <div className="flex gap-2">
-                        <button
-                            type="submit"
-                            disabled={addPersonMutation.isPending}
-                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-gold text-[#0F0F0F] font-bold text-xs px-4 py-2.5 rounded-xl hover:bg-amber-400 transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                            <Plus size={14} />
-                            {addPersonMutation.isPending ? "Adding..." : "Save"}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setShowAddPerson(false)}
-                            className="px-3 py-2.5 rounded-xl bg-surface-2 border border-border-custom text-xs text-[#8A8A8A] hover:text-white transition-colors cursor-pointer"
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </form>
-            )}
-
-            {/* Summary Strip */}
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 mb-5">
-                <div className="bg-surface-card border border-border-custom rounded-2xl p-3 sm:p-4">
-                    <div className="text-[10px] sm:text-xs text-[#8A8A8A] uppercase tracking-wider font-semibold">
-                        To get
-                    </div>
-                    <div className="text-base sm:text-xl font-extrabold text-emerald-400 mt-1 truncate">
-                        {formatINR(summary.owedToYou)}
-                    </div>
-                </div>
-                <div className="bg-surface-card border border-border-custom rounded-2xl p-3 sm:p-4">
-                    <div className="text-[10px] sm:text-xs text-[#8A8A8A] uppercase tracking-wider font-semibold">
-                        To pay
-                    </div>
-                    <div className="text-base sm:text-xl font-extrabold text-red-400 mt-1 truncate">
-                        {formatINR(summary.youOwe)}
-                    </div>
-                </div>
-                <div className="bg-surface-card border border-border-custom rounded-2xl p-3 sm:p-4">
-                    <div className="text-[10px] sm:text-xs text-[#8A8A8A] uppercase tracking-wider font-semibold">
-                        Net
-                    </div>
-                    <div
-                        className={`text-base sm:text-xl font-extrabold mt-1 truncate ${getBalanceColor(
-                            summary.net
-                        )}`}
-                    >
-                        {summary.net === 0
-                            ? "₹0"
-                            : `${summary.net > 0 ? "+" : "-"}${formatINR(summary.net)}`}
-                    </div>
-                </div>
-            </div>
-
-            {/* Main Grid: Quick Add + People List */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Quick Add Panel */}
-                <section className="lg:col-span-6 bg-surface-card border border-border-custom rounded-2xl p-4 sm:p-5 h-fit">
-                    <div className="flex items-center justify-between mb-3.5">
-                        <h2 className="text-sm font-bold text-white">Quick Add</h2>
-                        {people.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleSelectAll}
-                                className="text-[11px] font-semibold text-gold hover:text-amber-300 cursor-pointer"
-                            >
-                                {selectedIds.length === people.length
-                                    ? "Clear all"
-                                    : "Select all"}
-                            </button>
-                        )}
-                    </div>
-
-                    {/* People Checkboxes */}
-                    <div className="mb-4">
-                        <div className="text-[11px] font-semibold text-[#8A8A8A] uppercase tracking-wider mb-2">
-                            People
-                        </div>
-                        {loadingPeople ? (
-                            <div className="text-xs text-[#8A8A8A] py-2">Loading people...</div>
-                        ) : people.length === 0 ? (
-                            <div className="text-xs text-[#666] bg-surface-2 border border-border-custom rounded-xl p-3">
-                                No one here yet. Accepted friends show up automatically, or tap{" "}
-                                <span className="text-gold font-semibold">Add Person</span> above.
-                            </div>
-                        ) : (
-                            <div className="flex flex-wrap gap-2">
-                                {people.map((person) => {
-                                    const checked = selectedIds.includes(person.id);
-                                    return (
-                                        <button
-                                            key={person.id}
-                                            type="button"
-                                            onClick={() => togglePerson(person.id)}
-                                            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                                                checked
-                                                    ? "bg-gold/20 border-gold text-gold"
-                                                    : "bg-surface-2 border-border-custom text-zinc-300 hover:border-[#444]"
-                                            }`}
-                                        >
-                                            <span
-                                                className={`w-4 h-4 rounded flex items-center justify-center border ${
-                                                    checked
-                                                        ? "bg-gold border-gold text-[#0F0F0F]"
-                                                        : "border-[#555]"
-                                                }`}
-                                            >
-                                                {checked && <Check size={11} strokeWidth={3} />}
-                                            </span>
-                                            <span>{person.name}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Amount Chips + Custom */}
-                    <div className="mb-4">
-                        <div className="text-[11px] font-semibold text-[#8A8A8A] uppercase tracking-wider mb-2">
-                            Amount (₹)
-                        </div>
-                        <div className="flex flex-wrap gap-2 mb-2.5">
-                            {AMOUNT_CHIPS.map((amt) => {
-                                const active = String(sharedAmount) === String(amt);
-                                return (
-                                    <button
-                                        key={amt}
-                                        type="button"
-                                        onClick={() => applySharedAmount(String(amt))}
-                                        className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                                            active
-                                                ? "bg-gold text-[#0F0F0F] border-gold"
-                                                : "bg-surface-2 text-zinc-200 border-border-custom hover:border-gold-dim"
-                                        }`}
-                                    >
-                                        ₹{amt}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <input
-                            type="number"
-                            min="0.01"
-                            step="any"
-                            inputMode="decimal"
-                            value={sharedAmount}
-                            onChange={(e) => applySharedAmount(e.target.value)}
-                            placeholder="Custom amount for ticked people"
-                            className="w-full bg-surface-2 border border-border-custom rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-[#666] outline-none focus:border-gold transition-colors"
-                        />
-                    </div>
-
-                    {/* Per-person amount overrides */}
-                    {selectedPeople.length > 0 && (
-                        <div className="mb-4 bg-surface-2/60 border border-border-custom rounded-xl p-3 space-y-2">
-                            <div className="text-[10px] font-semibold text-[#8A8A8A] uppercase tracking-wider">
-                                Amount per person
-                            </div>
-                            {selectedPeople.map((person) => (
-                                <div
-                                    key={person.id}
-                                    className="flex items-center justify-between gap-3"
-                                >
-                                    <span className="text-xs font-semibold text-white truncate">
-                                        {person.name}
-                                    </span>
-                                    <div className="relative w-28 flex-shrink-0">
-                                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[#8A8A8A]">
-                                            ₹
-                                        </span>
-                                        <input
-                                            type="number"
-                                            min="0.01"
-                                            step="any"
-                                            inputMode="decimal"
-                                            value={customAmounts[person.id] ?? ""}
-                                            onChange={(e) =>
-                                                handlePerPersonAmount(person.id, e.target.value)
-                                            }
-                                            placeholder="0"
-                                            className="w-full bg-surface-card border border-border-custom rounded-lg pl-6 pr-2.5 py-1.5 text-xs font-semibold text-white text-right outline-none focus:border-gold"
-                                        />
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-
-                    {/* Reason Input */}
-                    <div className="mb-4">
-                        <label className="text-[11px] font-semibold text-[#8A8A8A] uppercase tracking-wider mb-2 block">
-                            Reason
-                        </label>
-                        <input
-                            type="text"
-                            value={reason}
-                            onChange={(e) => setReason(e.target.value)}
-                            placeholder="Write a reason (e.g. Chai, Auto, Lunch)"
-                            className="w-full bg-surface-2 border border-border-custom rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-[#666] outline-none focus:border-gold transition-colors"
-                        />
-                    </div>
-
-                    {/* Local Date */}
-                    <div className="mb-5">
-                        <label className="text-[11px] font-semibold text-[#8A8A8A] uppercase tracking-wider mb-2 block">
-                            Date
-                        </label>
-                        <input
-                            type="date"
-                            value={date}
-                            onChange={(e) => setDate(e.target.value)}
-                            className="w-full bg-surface-2 border border-border-custom rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-gold transition-colors [color-scheme:dark]"
-                        />
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <button
-                            type="button"
-                            disabled={addEntriesMutation.isPending}
-                            onClick={() => handleQuickSubmit("GAVE")}
-                            className="inline-flex items-center justify-center gap-2 bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500 hover:text-[#0F0F0F] font-bold text-sm py-3 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                            <ArrowUpRight size={17} />
-                            <span>You gave</span>
-                        </button>
-                        <button
-                            type="button"
-                            disabled={addEntriesMutation.isPending}
-                            onClick={() => handleQuickSubmit("GOT")}
-                            className="inline-flex items-center justify-center gap-2 bg-red-500/15 border border-red-500/40 text-red-300 hover:bg-red-500 hover:text-white font-bold text-sm py-3 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                            <ArrowDownLeft size={17} />
-                            <span>You got</span>
-                        </button>
-                    </div>
-                </section>
-
-                {/* People List */}
-                <section className="lg:col-span-6 bg-surface-card border border-border-custom rounded-2xl p-4 sm:p-5 h-fit">
-                    <div className="flex items-center justify-between mb-3.5">
-                        <h2 className="text-sm font-bold text-white">People</h2>
-                        <span className="text-[11px] text-[#8A8A8A]">
-                            Tap a person for history
-                        </span>
-                    </div>
-
-                    {loadingPeople ? (
-                        <div className="text-center py-10 text-xs text-[#8A8A8A]">
-                            Loading Guild Dues...
-                        </div>
-                    ) : people.length === 0 ? (
-                        <div className="text-center py-12 flex flex-col items-center justify-center">
-                            <div className="w-12 h-12 rounded-2xl bg-surface-2 border border-border-custom flex items-center justify-center text-gold mb-3">
-                                <Users size={22} />
-                            </div>
-                            <div className="text-sm font-bold text-white">
-                                No one in Guild Dues yet
-                            </div>
-                            <p className="text-xs text-[#8A8A8A] mt-1 max-w-xs">
-                                Add someone by name or accept a friend request to start tracking.
-                            </p>
-                        </div>
-                    ) : (
-                        <div className="space-y-2.5">
-                            {people.map((person) => {
-                                const bal = Number(person.balance || 0);
-                                return (
-                                    <button
-                                        key={person.id}
-                                        type="button"
-                                        onClick={() => setActivePersonId(person.id)}
-                                        className="w-full flex items-center justify-between gap-3 bg-surface-2 border border-border-custom hover:border-gold-dim rounded-xl p-3.5 text-left transition-colors cursor-pointer"
-                                    >
-                                        <div className="flex items-center gap-3 min-w-0">
-                                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-gold/25 to-amber-700/25 border border-gold-dim flex items-center justify-center text-xs font-bold text-gold flex-shrink-0">
-                                                {getInitials(person.name)}
-                                            </div>
-                                            <div className="min-w-0">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-sm font-bold text-white truncate">
-                                                        {person.name}
-                                                    </span>
-                                                    {person.friend && (
-                                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gold/15 text-gold border border-gold-dim/60 flex-shrink-0">
-                                                            Friend
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className={`text-xs font-semibold mt-0.5 ${getBalanceColor(bal)}`}>
-                                                    {getBalanceLabel(bal)}
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <ChevronRight size={18} className="text-[#666] flex-shrink-0" />
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    )}
-                </section>
-            </div>
-
-            {/* Person History Modal / Sheet */}
-            {activePersonId !== null && (
-                <div
-                    className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-                    onClick={() => setActivePersonId(null)}
-                >
-                    <div
-                        className="w-full sm:max-w-lg max-h-[88vh] bg-surface-card border border-border-custom rounded-t-3xl sm:rounded-2xl flex flex-col shadow-dark overflow-hidden"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        {/* Modal Header */}
-                        <div className="p-4 sm:p-5 border-b border-border-custom flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                                <h3 className="text-lg font-extrabold text-white truncate">
-                                    {history?.person?.name || "History"}
-                                </h3>
-                                {history?.person && (
-                                    <p
-                                        className={`text-xs font-semibold mt-0.5 ${getBalanceColor(
-                                            history.person.balance
-                                        )}`}
-                                    >
-                                        {getBalanceLabel(history.person.balance)}
-                                    </p>
-                                )}
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setActivePersonId(null)}
-                                className="p-1.5 rounded-lg text-[#8A8A8A] hover:text-white hover:bg-surface-2 cursor-pointer"
-                            >
-                                <X size={18} />
-                            </button>
-                        </div>
-
-                        {/* Settle Up Bar */}
-                        {history?.person && Number(history.person.balance) !== 0 && (
-                            <div className="px-4 sm:px-5 py-3 bg-surface-2/70 border-b border-border-custom flex items-center justify-between gap-3">
-                                <span className="text-xs text-zinc-300">
-                                    Bring balance to ₹0 with one entry
-                                </span>
-                                <button
-                                    type="button"
-                                    disabled={addEntriesMutation.isPending}
-                                    onClick={() => handleSettleUp(history.person)}
-                                    className="bg-gold text-[#0F0F0F] hover:bg-amber-400 font-bold text-xs px-3.5 py-2 rounded-xl transition-colors cursor-pointer disabled:opacity-50 flex-shrink-0"
-                                >
-                                    Settle up
-                                </button>
-                            </div>
-                        )}
-
-                        {/* History List */}
-                        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-2.5">
-                            {loadingHistory ? (
-                                <div className="text-center py-8 text-xs text-[#8A8A8A]">
-                                    Loading history...
-                                </div>
-                            ) : !history?.entries?.length ? (
-                                <div className="text-center py-10 text-xs text-[#666]">
-                                    No entries yet with {history?.person?.name || "this person"}.
-                                </div>
-                            ) : (
-                                history.entries.map((entry) => {
-                                    const gave = entry.type === "GAVE";
-                                    const running = Number(entry.runningBalance || 0);
-                                    return (
-                                        <div
-                                            key={entry.id}
-                                            className="bg-surface-2 border border-border-custom rounded-xl p-3 flex items-center justify-between gap-3"
-                                        >
-                                            <div className="flex items-center gap-3 min-w-0">
-                                                <div
-                                                    className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                                                        gave
-                                                            ? "bg-emerald-500/15 text-emerald-400"
-                                                            : "bg-red-500/15 text-red-400"
-                                                    }`}
-                                                >
-                                                    {gave ? (
-                                                        <ArrowUpRight size={15} />
-                                                    ) : (
-                                                        <ArrowDownLeft size={15} />
-                                                    )}
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <div className="text-xs font-bold text-white truncate">
-                                                        {gave ? "You gave" : "You got"} · {entry.reason}
-                                                    </div>
-                                                    <div className="text-[11px] text-[#8A8A8A] mt-0.5">
-                                                        {entry.date} · Bal:{" "}
-                                                        <span className={getBalanceColor(running)}>
-                                                            {running === 0
-                                                                ? "₹0"
-                                                                : `${running > 0 ? "+" : "-"}${formatINR(
-                                                                      running
-                                                                  )}`}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div className="flex items-center gap-2.5 flex-shrink-0">
-                                                <span
-                                                    className={`text-sm font-extrabold ${
-                                                        gave ? "text-emerald-400" : "text-red-400"
-                                                    }`}
-                                                >
-                                                    {formatINR(entry.amount)}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    title="Delete entry"
-                                                    disabled={deleteEntryMutation.isPending}
-                                                    onClick={() => deleteEntryMutation.mutate(entry.id)}
-                                                    className="p-1.5 rounded-lg text-[#666] hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-40"
-                                                >
-                                                    <Trash2 size={14} />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    );
-                                })
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+  const togglePerson = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
+  };
+
+  const parsedTotal = Number(totalAmount) || 0;
+  const shareEach = selectedIds.length > 0 && parsedTotal > 0 ? parsedTotal / selectedIds.length : 0;
+
+  const stillOwedToYou = useMemo(
+    () =>
+      people.reduce((sum, p) => {
+        const bal = Number(p.balance || 0);
+        return bal > 0 ? sum + bal : sum;
+      }, 0),
+    [people]
+  );
+
+  const handleAddPerson = (e) => {
+    e.preventDefault();
+    const trimmed = newPersonName.trim();
+    if (!trimmed) return;
+    addPersonMutation.mutate(trimmed);
+  };
+
+  const handleWriteSlips = (e) => {
+    e.preventDefault();
+    if (selectedIds.length === 0) {
+      setFeedback({ type: "error", text: "Pick at least one person." });
+      return;
+    }
+    if (parsedTotal <= 0) {
+      setFeedback({ type: "error", text: "Enter a bill total greater than 0." });
+      return;
+    }
+    const perPerson = Number((parsedTotal / selectedIds.length).toFixed(2));
+    const reason = billName.trim() || "Shared bill";
+    const entries = selectedIds.map((personId) => ({
+      personId,
+      amount: perPerson,
+      type: "GAVE",
+      reason,
+      date: date || getLocalToday(),
+    }));
+    writeSlipsMutation.mutate(entries);
+  };
+
+  const handleSettle = (person) => {
+    const bal = Number(person.balance || 0);
+    if (bal === 0) return;
+    writeSlipsMutation.mutate([
+      {
+        personId: person.id,
+        amount: Math.abs(bal),
+        type: bal > 0 ? "GOT" : "GAVE",
+        reason: "Settled",
+        date: getLocalToday(),
+      },
+    ]);
+  };
+
+  const headingTitle = lastBill ? `${lastBill.name} · ${lastBill.date}` : "I.O.U. Slips";
+  const headingAmount = lastBill ? lastBill.total : stillOwedToYou;
+
+  const mainPage = (
+    <div>
+      <div className="flex items-baseline justify-between gap-4 pb-3 mb-6 guild-double-rule flex-wrap">
+        <h1 className="text-2xl sm:text-3xl leading-none" style={{ color: "var(--ink)" }}>
+          {headingTitle}
+        </h1>
+        <div className="text-right">
+          <span
+            className="text-xs uppercase tracking-[0.12em] mr-2"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            {lastBill ? "Bill total" : "Still owed"}
+          </span>
+          <MoneyText amount={headingAmount} className="text-xl" style={{ color: "var(--ink)" }} />
+        </div>
+      </div>
+
+      {isLoading ? (
+        <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+          Gathering the slips…
+        </p>
+      ) : people.length === 0 ? (
+        <p className="py-10 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+          No slips written yet. Add someone on the side page or invite a friend from the Roster.
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-8">
+            {people.map((person) => {
+              const bal = Number(person.balance || 0);
+              const settled = bal === 0;
+              const youOwe = bal < 0;
+
+              return (
+                <div
+                  key={person.id}
+                  className="cursor-pointer"
+                  onClick={() =>
+                    setFilterPersonId((prev) => (prev === person.id ? "ALL" : person.id))
+                  }
+                >
+                  <IouSlip
+                    seed={person.id}
+                    name={person.name}
+                    reason={
+                      settled ? "All even" : youOwe ? "you owe them" : "owes you"
+                    }
+                    amount={Math.abs(bal)}
+                    settled={settled}
+                    youOwe={youOwe}
+                    actionLabel={youOwe ? "Settle" : "Remind · Settle"}
+                    onAction={(e) => {
+                      e?.stopPropagation?.();
+                      handleSettle(person);
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-baseline justify-between gap-3 pb-2 mb-3 guild-double-rule flex-wrap">
+            <h2 className="text-xl leading-none" style={{ color: "var(--ink)" }}>
+              All entries
+            </h2>
+            <span className="text-xs italic" style={{ color: "var(--ink-soft)" }}>
+              {filteredEntries.length} {filteredEntries.length === 1 ? "entry" : "entries"}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 mb-3" role="group" aria-label="Filter entries by person">
+            <button
+              type="button"
+              onClick={() => setFilterPersonId("ALL")}
+              aria-pressed={filterPersonId === "ALL"}
+              className="min-h-[34px] px-2.5 py-1 text-xs rounded-[2px] border cursor-pointer"
+              style={{
+                fontFamily: "var(--font-display)",
+                backgroundColor: filterPersonId === "ALL" ? "var(--ink)" : "transparent",
+                color: filterPersonId === "ALL" ? "var(--parchment-light)" : "var(--ink)",
+                borderColor: filterPersonId === "ALL" ? "var(--ink)" : "var(--ink-soft)",
+              }}
+            >
+              All
+            </button>
+            {people.map((person) => {
+              const active = filterPersonId === person.id;
+              return (
+                <button
+                  key={person.id}
+                  type="button"
+                  onClick={() => setFilterPersonId(person.id)}
+                  aria-pressed={active}
+                  className="min-h-[34px] px-2.5 py-1 text-xs rounded-[2px] border cursor-pointer"
+                  style={{
+                    fontFamily: "var(--font-display)",
+                    backgroundColor: active ? "var(--ink)" : "transparent",
+                    color: active ? "var(--parchment-light)" : "var(--ink)",
+                    borderColor: active ? "var(--ink)" : "var(--ink-soft)",
+                  }}
+                >
+                  {person.name}
+                </button>
+              );
+            })}
+          </div>
+
+          {loadingEntries ? (
+            <p className="py-6 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+              Reading slip entries…
+            </p>
+          ) : filteredEntries.length === 0 ? (
+            <p className="py-6 text-sm italic" style={{ color: "var(--ink-soft)" }}>
+              No individual entries recorded yet.
+            </p>
+          ) : (
+            <div>
+              {filteredEntries.map((entry) => {
+                const gave = entry.type === "GAVE";
+                const running = Number(entry.runningBalance || 0);
+                const formattedDate = entry.date
+                  ? new Date(entry.date + "T00:00:00").toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                    })
+                  : "";
+
+                return (
+                  <div
+                    key={entry.id}
+                    className="py-3 border-b flex items-start sm:items-center gap-2.5 sm:gap-3 animate-guild-fade"
+                    style={{ borderColor: "var(--rule)" }}
+                  >
+                    <span
+                      className="text-xs shrink-0 w-12 pt-0.5 sm:pt-0"
+                      style={{
+                        color: "var(--ink-soft)",
+                        fontFamily: "var(--font-body)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {formattedDate}
+                    </span>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className="text-sm truncate"
+                          style={{ fontFamily: "var(--font-body)", color: "var(--ink)" }}
+                        >
+                          <strong style={{ fontWeight: 600 }}>{entry.personName}</strong>
+                          {" · "}
+                          {entry.reason}
+                        </span>
+                        <span
+                          className="inline-block uppercase tracking-widest text-[10px] leading-none px-1.5 py-0.5 border rounded-[2px]"
+                          style={{
+                            fontFamily: "var(--font-display)",
+                            color: gave ? "var(--guild-red)" : "var(--guild-green)",
+                            borderColor: gave ? "var(--guild-red)" : "var(--guild-green)",
+                          }}
+                        >
+                          {gave ? "Gave" : "Got"}
+                        </span>
+                      </div>
+                      <div className="text-[11px] mt-0.5" style={{ color: "var(--ink-soft)" }}>
+                        Running balance:{" "}
+                        <MoneyText
+                          amount={running}
+                          signed
+                          style={{
+                            color:
+                              running > 0
+                                ? "var(--guild-green)"
+                                : running < 0
+                                ? "var(--guild-red)"
+                                : "var(--ink-soft)",
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <MoneyText
+                      amount={entry.amount}
+                      className="text-sm shrink-0"
+                      style={{ color: gave ? "var(--ink)" : "var(--guild-green)" }}
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => deleteEntryMutation.mutate(entry.id)}
+                      disabled={deleteEntryMutation.isPending}
+                      aria-label={`Delete ${entry.personName} entry ${entry.reason}`}
+                      title="Delete entry"
+                      className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-[2px] border border-transparent hover:border-[var(--guild-red)] cursor-pointer transition-colors disabled:opacity-40"
+                      style={{ color: "var(--ink-soft)" }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  const sidePage = (
+    <div className="flex flex-col gap-5">
+      <div
+        className="p-3.5 rounded-[2px] border"
+        style={{
+          backgroundColor: "var(--parchment-dark)",
+          borderColor: "var(--ink)",
+        }}
+      >
+        <div
+          className="text-xs uppercase tracking-[0.14em]"
+          style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+        >
+          Still owed to you
+        </div>
+        <MoneyText
+          amount={stillOwedToYou}
+          className="text-2xl mt-1 block"
+          style={{ color: "var(--ink)" }}
+        />
+      </div>
+
+      <form onSubmit={handleWriteSlips} className="space-y-3" noValidate>
+        <h2
+          className="text-xl pb-2 border-b"
+          style={{
+            fontFamily: "var(--font-display)",
+            color: "var(--ink)",
+            borderColor: "var(--rule)",
+          }}
+        >
+          Split a bill
+        </h2>
+
+        <div>
+          <label
+            htmlFor="slip-bill"
+            className="block text-xs uppercase tracking-[0.12em] mb-1"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            Bill name
+          </label>
+          <input
+            id="slip-bill"
+            type="text"
+            value={billName}
+            onChange={(e) => setBillName(e.target.value)}
+            placeholder="Dinner at the tavern"
+            className="guild-input w-full px-3 py-2.5 min-h-[44px] text-sm rounded-[2px]"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label
+              htmlFor="slip-total"
+              className="block text-xs uppercase tracking-[0.12em] mb-1"
+              style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+            >
+              Total (₹)
+            </label>
+            <input
+              id="slip-total"
+              type="number"
+              min="1"
+              step="any"
+              inputMode="decimal"
+              value={totalAmount}
+              onChange={(e) => setTotalAmount(e.target.value)}
+              placeholder="1200"
+              className="guild-input w-full px-3 py-2.5 min-h-[44px] text-sm rounded-[2px]"
+              style={{ fontWeight: 600 }}
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="slip-date"
+              className="block text-xs uppercase tracking-[0.12em] mb-1"
+              style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+            >
+              Date
+            </label>
+            <input
+              id="slip-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="guild-input w-full px-2.5 py-2.5 min-h-[44px] text-xs rounded-[2px]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <span
+            className="block text-xs uppercase tracking-[0.12em] mb-1.5"
+            style={{ fontFamily: "var(--font-display)", color: "var(--ink-soft)" }}
+          >
+            Pick people
+          </span>
+          {people.length === 0 ? (
+            <p className="text-xs italic" style={{ color: "var(--ink-soft)" }}>
+              Add a person below first.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {people.map((person) => {
+                const checked = selectedIds.includes(person.id);
+                return (
+                  <button
+                    key={person.id}
+                    type="button"
+                    onClick={() => togglePerson(person.id)}
+                    aria-pressed={checked}
+                    className="min-h-[36px] px-2.5 py-1 text-xs rounded-[2px] border cursor-pointer"
+                    style={{
+                      fontFamily: "var(--font-body)",
+                      backgroundColor: checked ? "var(--ink)" : "var(--parchment-light)",
+                      color: checked ? "var(--parchment-light)" : "var(--ink)",
+                      borderColor: checked ? "var(--ink)" : "var(--ink-soft)",
+                    }}
+                  >
+                    {person.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {shareEach > 0 && (
+          <p className="text-xs" style={{ color: "var(--ink-soft)" }}>
+            <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+              {formatRupees(shareEach, { showDecimals: shareEach % 1 !== 0 })}
+            </span>{" "}
+            each across {selectedIds.length}{" "}
+            {selectedIds.length === 1 ? "person" : "people"}
+          </p>
+        )}
+
+        {feedback && (
+          <p
+            className="text-xs italic"
+            style={{
+              color: feedback.type === "error" ? "var(--guild-red)" : "var(--guild-green)",
+            }}
+            role="status"
+          >
+            {feedback.text}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={writeSlipsMutation.isPending}
+          className="guild-btn-ink w-full py-3 min-h-[44px] text-base rounded-[2px] cursor-pointer"
+        >
+          {writeSlipsMutation.isPending ? "Writing…" : "Write the slips"}
+        </button>
+      </form>
+
+      <form
+        onSubmit={handleAddPerson}
+        className="pt-4 border-t flex gap-2"
+        style={{ borderColor: "var(--rule)" }}
+      >
+        <input
+          type="text"
+          aria-label="Add person name"
+          placeholder="Add person by name"
+          value={newPersonName}
+          onChange={(e) => setNewPersonName(e.target.value)}
+          className="guild-input flex-1 min-w-0 px-3 py-2 min-h-[40px] text-xs rounded-[2px]"
+        />
+        <button
+          type="submit"
+          disabled={addPersonMutation.isPending}
+          className="guild-btn-outline px-3 py-2 min-h-[40px] text-xs rounded-[2px] cursor-pointer shrink-0"
+        >
+          Add
+        </button>
+      </form>
+    </div>
+  );
+
+  return <BookSpread main={mainPage} side={sidePage} />;
 }
