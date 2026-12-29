@@ -14,7 +14,7 @@ import {
 import api from "@/services/api.js";
 import MemberCrest from "@/components/guild/MemberCrest.jsx";
 import WaxSeal from "@/components/guild/WaxSeal.jsx";
-import { getRankInfo, getSealTier } from "@/lib/guild.js";
+import { getRankInfo, getSealTier, RANK_TIERS } from "@/lib/guild.js";
 
 const ALL_BADGES = [
   { id: "FIRST_EXPENSE", label: "First Entry", icon: Feather, short: "E" },
@@ -352,6 +352,14 @@ export default function MemberCard() {
                 })}
               </div>
             </div>
+
+            <p
+              className="mt-6 pt-4 border-t text-[11px] text-center"
+              style={{ borderColor: "var(--rule)", color: "var(--ink-soft)" }}
+            >
+              Ranks:{" "}
+              {RANK_TIERS.map((t) => `${t.name} ${t.minXp.toLocaleString("en-IN")} XP`).join(" · ")}
+            </p>
           </div>
         </div>
       )}

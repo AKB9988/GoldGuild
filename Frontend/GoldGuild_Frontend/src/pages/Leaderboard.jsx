@@ -4,7 +4,7 @@ import api from "@/services/api.js";
 import { BookSpread } from "@/components/guild/PageShell.jsx";
 import MemberCrest from "@/components/guild/MemberCrest.jsx";
 import WaxSeal from "@/components/guild/WaxSeal.jsx";
-import { getRankInfo } from "@/lib/guild.js";
+import { getRankInfo, RANK_TIERS } from "@/lib/guild.js";
 
 const SEAL_LEGEND = [
   { streak: 3, label: "1–6 days", desc: "Brown wax" },
@@ -203,6 +203,44 @@ export default function Leaderboard() {
               </div>
             </li>
           ))}
+        </ul>
+      </div>
+
+      <div className="pt-4 border-t" style={{ borderColor: "var(--rule)" }}>
+        <h2
+          className="text-xl pb-2 mb-3 border-b"
+          style={{
+            fontFamily: "var(--font-display)",
+            color: "var(--ink)",
+            borderColor: "var(--rule)",
+          }}
+        >
+          Guild ranks
+        </h2>
+        <ul className="space-y-1.5 text-sm">
+          {RANK_TIERS.map((tier, index) => {
+            const next = RANK_TIERS[index + 1];
+            const range = next
+              ? `${tier.minXp.toLocaleString("en-IN")} – ${(next.minXp - 1).toLocaleString("en-IN")} XP`
+              : `${tier.minXp.toLocaleString("en-IN")}+ XP`;
+            return (
+              <li key={tier.name} className="flex items-baseline justify-between gap-2">
+                <span style={{ fontFamily: "var(--font-display)", color: "var(--ink)" }}>
+                  {tier.name}
+                </span>
+                <span
+                  className="text-xs"
+                  style={{
+                    color: "var(--ink-soft)",
+                    fontFamily: "var(--font-body)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {range}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </div>
 

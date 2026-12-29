@@ -111,9 +111,20 @@
   html,
   body {
     background-color: var(--cover-brown);
+    background-image: radial-gradient(circle at 50% 0%, var(--cover-highlight) 0%, var(--cover-brown) 55%, var(--cover-shadow) 100%);
+    background-attachment: fixed;
     color: var(--ink);
     font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
+  }
+
+  /* Keep browser-autofilled inputs warm parchment instead of bright blue */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--ink);
+    -webkit-box-shadow: 0 0 0 1000px var(--parchment-light) inset;
+    transition: background-color 5000s ease-in-out 0s;
   }
 
   h1,

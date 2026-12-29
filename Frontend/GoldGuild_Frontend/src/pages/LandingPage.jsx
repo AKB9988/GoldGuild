@@ -39,10 +39,7 @@ export default function LandingPage({ onNavigateToLogin, onNavigateToRegister })
   const active = CHAPTERS.find((c) => c.id === activeId) || CHAPTERS[0];
 
   return (
-    <div
-      className="min-h-screen flex flex-col"
-      style={{ backgroundColor: "var(--cover-brown)" }}
-    >
+    <div className="min-h-screen flex flex-col">
       <header
         className="w-full max-w-[1120px] mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-4"
         style={{ color: "var(--parchment)" }}

@@ -30,10 +30,7 @@ export default function PageShell({
   const username = localStorage.getItem("username") || "Member";
 
   return (
-    <div
-      className="min-h-screen flex flex-col"
-      style={{ backgroundColor: "var(--cover-brown)" }}
-    >
+    <div className="min-h-screen flex flex-col">
       <header
         className="w-full max-w-[1220px] mx-auto px-3 sm:px-6 pt-3 sm:pt-5 pb-2.5 flex items-center justify-between gap-4"
         style={{ color: "var(--parchment)" }}
@@ -79,21 +76,45 @@ export default function PageShell({
           })}
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <span
-            className="hidden sm:inline text-xs truncate max-w-[120px]"
-            style={{ color: "var(--parchment-dark)", fontFamily: "var(--font-body)" }}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveNav("Card")}
+            className="hidden sm:inline-flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full border cursor-pointer transition-colors hover:bg-[rgba(239,227,194,0.12)]"
+            style={{
+              borderColor: "rgba(239, 227, 194, 0.35)",
+              color: "var(--parchment)",
+            }}
+            title="View Member Card"
           >
-            {username}
-          </span>
+            <span
+              className="w-6 h-6 rounded-full flex items-center justify-center text-xs shrink-0"
+              style={{
+                backgroundColor: "var(--parchment)",
+                color: "var(--ink)",
+                fontFamily: "var(--font-display)",
+                fontWeight: 600,
+              }}
+              aria-hidden="true"
+            >
+              {username.charAt(0).toUpperCase()}
+            </span>
+            <span
+              className="text-sm truncate max-w-[110px]"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {username}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={onLogout}
-            className="min-h-[36px] px-2.5 text-xs border rounded-[2px] cursor-pointer transition-opacity hover:opacity-80"
+            className="min-h-[36px] px-3 text-xs border rounded-[2px] cursor-pointer transition-colors hover:bg-[var(--parchment)] hover:text-[var(--ink)]"
             style={{
               fontFamily: "var(--font-display)",
               color: "var(--parchment)",
-              borderColor: "rgba(239, 227, 194, 0.45)",
+              borderColor: "var(--parchment-dark)",
             }}
           >
             Close Book
