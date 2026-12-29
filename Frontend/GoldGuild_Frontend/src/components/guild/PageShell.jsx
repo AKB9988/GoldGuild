@@ -110,12 +110,7 @@ export default function PageShell({
           <button
             type="button"
             onClick={onLogout}
-            className="min-h-[36px] px-3 text-xs border rounded-[2px] cursor-pointer transition-colors hover:bg-[var(--parchment)] hover:text-[var(--ink)]"
-            style={{
-              fontFamily: "var(--font-display)",
-              color: "var(--parchment)",
-              borderColor: "var(--parchment-dark)",
-            }}
+            className="guild-btn-cover min-h-[36px] px-3 text-xs rounded-[2px] cursor-pointer"
           >
             Close Book
           </button>

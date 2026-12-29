@@ -4,10 +4,6 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* ==========================================================================
-   GoldGuild — "The Guild Account Book" Design Tokens
-   Single source of truth for all colours, fonts, rules, and motion.
-   ========================================================================== */
 :root {
   /* Parchment & cover palette */
   --parchment: #efe3c2;
@@ -206,6 +202,19 @@
 
 .guild-btn-outline:hover:not(:disabled) {
   background-color: var(--parchment-dark);
+}
+
+.guild-btn-cover {
+  background-color: transparent;
+  color: var(--parchment);
+  font-family: var(--font-display);
+  border: 1px solid var(--parchment-dark);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.guild-btn-cover:hover:not(:disabled) {
+  background-color: var(--parchment);
+  color: var(--ink);
 }
 
 /* Stamp thud animation (scale 1.6 -> 1, rotate -9deg, fade in, 250ms) */
