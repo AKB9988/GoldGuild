@@ -7,15 +7,16 @@ import MoneyText from "@/components/guild/MoneyText.jsx";
 import StampAnimation from "@/components/guild/StampAnimation.jsx";
 import {
   CATEGORY_STAMPS,
-  PRIMARY_CATEGORIES,
   getCurrentMonthKey,
   getLocalToday,
   getMonthName,
 } from "@/lib/guild.js";
 
+const ALL_CATEGORIES = Object.keys(CATEGORY_STAMPS);
+
 const FILTER_OPTIONS = [
   { id: "ALL", label: "All" },
-  ...PRIMARY_CATEGORIES.map((id) => ({ id, label: CATEGORY_STAMPS[id].label })),
+  ...ALL_CATEGORIES.map((id) => ({ id, label: CATEGORY_STAMPS[id].label })),
 ];
 
 export default function Expenses() {
@@ -262,7 +263,7 @@ export default function Expenses() {
           Choose a stamp
         </span>
         <div className="grid grid-cols-2 gap-2">
-          {PRIMARY_CATEGORIES.map((key) => {
+          {ALL_CATEGORIES.map((key) => {
             const meta = CATEGORY_STAMPS[key];
             const selected = category === key;
             return (
